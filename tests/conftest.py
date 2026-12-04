@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from oscr import community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, watchdog
+from oscr import community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, textarchive, watchdog
 
 FORGE_MIGRATIONS = sorted((Path(__file__).resolve().parents[1] / "migrations" / "d1-forge").glob("[0-9][0-9][0-9][0-9]_*.sql"))
 
@@ -20,6 +20,14 @@ REAL_STATE = [cycles.DB, *(Path(__file__).resolve().parents[1] / p for p in (wat
 
 def state_fingerprint() -> list[tuple[int, int] | None]:
     return [(p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None for p in REAL_STATE]
+
+
+@pytest.fixture(autouse=True)
+def no_real_text_archive(monkeypatch):
+    """No test finds the Mac's external disk through website/public: the text archive and the double
+    copy have nowhere to go unless the test gives them a folder of its own."""
+    monkeypatch.setattr(textarchive, "default_root", lambda cfg=None, website=None: None)
+    monkeypatch.setattr(textarchive, "_root_from_settings", lambda: None)
 
 
 @pytest.fixture(autouse=True)

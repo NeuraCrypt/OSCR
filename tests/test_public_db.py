@@ -8,11 +8,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-import pytest
-
-from oscr import catalog, db
-
 from test_catalog_source import _world
+
+from oscr import catalog
 
 
 def _reference_public_db(con: sqlite3.Connection, path: Path, report=lambda m: None) -> None:
@@ -248,7 +246,7 @@ def _dump(path):
     pub = sqlite3.connect(path)
     master = sorted(pub.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall(), key=str)
     rows = {}
-    for (t, sql) in pub.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'").fetchall():
+    for (t, _sql) in pub.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'").fetchall():
         # The columns, an INTEGER PRIMARY KEY included; not the hidden rowid of the other tables, which
         # the old way's VACUUM kept for some tables and renumbered for others (the new way keeps it).
         rows[t] = sorted(pub.execute(f'SELECT * FROM "{t}"').fetchall(), key=repr)

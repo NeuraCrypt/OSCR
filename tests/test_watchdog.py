@@ -123,3 +123,21 @@ def test_a_night_with_no_publication_begun_is_noted_once_and_notified(tmp_path, 
     assert notes[0] in said
     said, notes = _round(tmp_path, at(7, 4, 35))
     assert notes == [] and "missed" not in said
+
+
+def test_the_internal_disk_is_said_once_a_day_over_its_ceiling(tmp_path, monkeypatch):
+    db = tmp_path / "data" / "oscr.db"
+    db.parent.mkdir()
+    db.write_bytes(b"x" * 2000)
+    monkeypatch.setattr(watchdog, "DB_CEILING_BYTES", 1000)
+    assert "2.0 GB" not in watchdog.internal_disk(db) and "ceiling" in watchdog.internal_disk(db)
+    monkeypatch.setattr(watchdog, "DB", db)
+    now = at(12, 0)
+    said, notes = _round(tmp_path, now)
+    assert "internal disk: the database holds" in said and len(notes) == 1
+    said, notes = _round(tmp_path, now + 600)
+    assert "internal disk" in said and notes == []
+    monkeypatch.setattr(watchdog, "DB_CEILING_BYTES", 10**12)
+    monkeypatch.setattr(watchdog, "FREE_FLOOR_BYTES", 0)
+    assert watchdog.internal_disk(db) == ""
+    assert watchdog.internal_disk(tmp_path / "none.db") == ""

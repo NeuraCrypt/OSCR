@@ -22,6 +22,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import time
 from collections.abc import Callable
@@ -54,6 +55,13 @@ RESUME_GAPS_S = (3600, 3 * 3600, 6 * 3600)
 BLOCKED_RETRY_S = 30 * 60
 #: Whole runs failed in a day (nothing exported) before the night is said to have failed.
 FAILED_RUNS = 3
+
+#: The internal disk keeps the live engine only (the owner's rule, 2026-12-04): the database over this
+#: size, or the disk's free space under this floor, is said once a day (the text archive's night,
+#: oscr/textarchive.py, is what keeps the database under it).
+DB = Path("data/oscr.db")
+DB_CEILING_BYTES = 30 * 10**9
+FREE_FLOOR_BYTES = 15 * 10**9
 
 
 def read_state(path: Path | None = None) -> dict[str, float]:
@@ -192,6 +200,22 @@ def harvester_hung(log: Path, now: float) -> bool:
         return False                    # no log yet: nothing to judge
 
 
+def internal_disk(db: Path | None = None) -> str:
+    """What is wrong with the internal disk, in words ("" when nothing): the database (with its WAL)
+    over `DB_CEILING_BYTES`, or the disk's free space under `FREE_FLOOR_BYTES`."""
+    db = DB if db is None else db
+    if not db.exists():
+        return ""
+    size = sum(p.stat().st_size for p in (db, db.with_name(db.name + "-wal")) if p.exists())
+    free = shutil.disk_usage(db.parent).free
+    said = []
+    if size > DB_CEILING_BYTES:
+        said.append(f"the database holds {size / 1e9:.1f} GB on the internal disk (ceiling {DB_CEILING_BYTES / 1e9:.0f} GB)")
+    if free < FREE_FLOOR_BYTES:
+        said.append(f"{free / 1e9:.1f} GB free on the internal disk (floor {FREE_FLOOR_BYTES / 1e9:.0f} GB)")
+    return "; ".join(said)
+
+
 def _kickstart(label: str, *, kill: bool) -> str:
     target = f"gui/{os.getuid()}/{label}"
     r = subprocess.run(["launchctl", "kickstart", *(["-k"] if kill else []), target],
@@ -246,6 +270,15 @@ def run(now: float | None = None, *, logs: Path = LOGS, state_path: Path | None 
         if read_state(state_path).get("trend_alerted") != start:
             notify(f"trend: {trend}")
             mark("trend_alerted", start, state_path)
+    try:
+        disk = internal_disk()
+    except OSError:
+        disk = ""
+    if disk:
+        said.append(f"internal disk: {disk}")
+        if read_state(state_path).get("disk_alerted") != start:
+            notify(f"internal disk: {disk}")
+            mark("disk_alerted", start, state_path)
     return "; ".join(said)
 
 

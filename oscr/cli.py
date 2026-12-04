@@ -470,6 +470,11 @@ def main(argv: list[str] | None = None) -> int:
     ar.add_argument("action", choices=["run", "verify", "rebuild", "status"])
     ar.add_argument("--gb", type=float, default=8.0, help="run: raw gigabytes of text to move at most")
     ar.add_argument("--min-age-days", type=float, default=7.0, help="run: only texts fetched this long ago")
+    bu = sp.add_parser("backup", help="the double copy (oscr/backup.py): a database copy on the external disk, what "
+                                      "the private Hugging Face dataset lacks, a check, or a restore")
+    bu.add_argument("action", choices=["now", "send", "check", "restore"])
+    bu.add_argument("copy", nargs="?", help="restore: the copy's folder (oscr-YYYYMMDD-HHMM)")
+    bu.add_argument("target", nargs="?", help="restore: the database file to write")
     lk = sp.add_parser("links", help="the operator's correction of a record's links, asked outside the site (an "
                                      "author's email): kept across rescans (link_edit), shown after the next nightly")
     lk.add_argument("action", choices=["add"])
@@ -721,6 +726,26 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{textarchive.rebuild_index(con, root)} texts indexed again from the segments")
             else:
                 print(textarchive.status(con, root))
+        elif a.command == "backup":
+            from . import backup, textarchive
+            root = textarchive.default_root(cfg)
+            if root is None:
+                raise SystemExit("backup: no folder (set OSCR_TEXT_ARCHIVE, or point website/public to the external disk)")
+            if a.action == "now":
+                print(backup.snapshot(con, backup.root_for(root), report=print))
+            elif a.action == "send":
+                print(backup.send(root, cfg.get("OSCR_BACKUP_DATASET", backup.DEFAULT_DATASET),
+                                  contacts_dataset=cfg.get("OSCR_CONTACTS_DATASET", ""), report=print))
+            elif a.action == "check":
+                problems = textarchive.verify(root) + [p for c in backup.whole_copies(backup.root_for(root))
+                                                       for p in backup.check_local(c)]
+                print("\n".join(problems) if problems else "every segment and every database copy matches its SHA-256")
+                if problems:
+                    raise SystemExit(1)
+            else:
+                if not (a.copy and a.target):
+                    raise SystemExit("backup restore <copy folder> <target.db>")
+                print(backup.restore(Path(a.copy), Path(a.target)))
         elif a.command == "blocks":
             from . import blocks
             if a.action == "show":

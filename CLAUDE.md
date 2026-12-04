@@ -125,6 +125,15 @@ license audit: `docs/SCRIPT_STORAGE.md`; code: `oscr/scriptstore.py`, `oscr scri
   never changes. The harvester never reads the archive during the day: a paper whose code text is
   archived is aligned by the night (`align_pending(archived=True)`). An unreadable archive raises,
   never reads as empty (`oscr/textarchive.py`, `oscr archive run|verify|rebuild|status`).
+- **The double copy** (decided 2026-12-04, same rule): every night, after the contacts, the sealed text
+  segments and, once a week (`OSCR_BACKUP_EVERY_DAYS`), a consistent copy of `oscr.db` (SQLite's online
+  backup, zstd parts, each with its SHA-256 in `MANIFEST.json`, two copies kept in `archive/db/` on
+  Expansion) are sent to the PRIVATE Hugging Face dataset `OpenScientificCodeRegistry/Backup`
+  (`OSCR_BACKUP_DATASET`; a public dataset or the contacts' one is refused, since the copy holds the
+  private contacts). Each file is checked by its SHA-256 there; once a newer database copy is whole, the
+  older one is deleted for good (`permanently_delete_lfs_files`). `OSCR_BACKUP=0` stops it (`oscr/backup.py`,
+  `oscr backup now|send|check|restore`). The watchdog says once a day when `oscr.db` passes 30 GB or the
+  internal disk has under 15 GB free (`watchdog.internal_disk`).
 - **Shown from the source** stays only as a graceful **fallback**: if a digest lot unexpectedly lacks
   a file, the reader's browser fetches it from where its authors published it, at the pinned commit or
   record (GitHub, GitLab.com, Bitbucket, Codeberg, Hugging Face, Zenodo; any other forge, and a file
