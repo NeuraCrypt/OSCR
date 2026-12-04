@@ -160,6 +160,8 @@ def _archive(con: Any, client: Any, cfg: dict[str, str], cid: int, until: float,
             budget = int(float(cfg.get("OSCR_TEXT_ARCHIVE_GB", "8")) * 2**30)
             say(str(textarchive.run(con, root, budget_bytes=budget, deadline=time.time() + ARCHIVE_WORK_S,
                                     report=say)))
+            if (given := textarchive.release(con)):
+                say(f"text archive: {given / 1e9:.1f} GB given back to the internal disk")
             if time.localtime().tm_wday == 6:
                 # Once a week, every sealed segment against its checksum (each one is read back when written).
                 problems = textarchive.verify(root)

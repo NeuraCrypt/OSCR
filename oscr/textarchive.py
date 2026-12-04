@@ -391,3 +391,17 @@ def status(con: sqlite3.Connection, root: Path) -> str:
     return (f"in the database: {in_db} texts ({in_db_bytes / 1e9:.2f} GB); archived: {archived} rows, "
             f"{texts} unique texts ({raw / 1e9:.2f} GB of text, {on_disk / 1e9:.2f} GB on disk, "
             f"{len(segments)} segments, {sealed} sealed) in {root}")
+
+
+def release(con: sqlite3.Connection) -> int:
+    """Give the pages the archived texts left back to the disk: the database file shrinks by them when
+    it was made with `auto_vacuum = INCREMENTAL` (set once, when the database was compacted); otherwise SQLite
+    keeps them for its own later writes and nothing happens. The bytes given back."""
+    if con.execute("PRAGMA auto_vacuum").fetchone()[0] != 2:
+        return 0
+    page = con.execute("PRAGMA page_size").fetchone()[0]
+    free = con.execute("PRAGMA freelist_count").fetchone()[0]
+    # executescript steps the pragma to its end: execute() frees one page a step (one page in all).
+    con.executescript("PRAGMA incremental_vacuum;")
+    return (free - con.execute("PRAGMA freelist_count").fetchone()[0]) * page
+

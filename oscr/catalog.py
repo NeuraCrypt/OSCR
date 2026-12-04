@@ -34,6 +34,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -695,7 +696,8 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
     `lots` (a `scriptlots.Store`) is where the scripts' text lots are kept from night to night: the
     nightly's is on the external disk (`scriptlots.site_store`); by default `folder/scripts`, its table
     beside it. A lot already written is not written again (`oscr/scriptlots.py`). `heavy`: a folder
-    for `scripts.jsonl` (gigabytes, rewritten each night), linked from `folder`; `folder` by default."""
+    for `scripts.jsonl` and `oscr_public.db` (gigabytes, rewritten each night), linked from `folder`;
+    `folder` by default."""
     from . import scriptlots
     folder.mkdir(parents=True, exist_ok=True)
     # Spotlight would index the tens of GB written here every night (oscr_public.db's build copy
@@ -733,18 +735,7 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
             old.unlink()
         for n, content in content_lots.items():
             (folder / name / f"{n:02d}.json").write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")))
-    jsonl = folder / "scripts.jsonl"
-    if heavy is not None and heavy.resolve() != folder.resolve():
-        heavy.mkdir(parents=True, exist_ok=True)
-        if jsonl.exists() and not jsonl.is_symlink():
-            jsonl.unlink()
-        _scripts_jsonl(scripts, heavy / "scripts.jsonl")
-        if not jsonl.is_symlink():
-            jsonl.symlink_to((heavy / "scripts.jsonl").resolve())
-    else:
-        if jsonl.is_symlink():
-            jsonl.unlink()
-        _scripts_jsonl(scripts, jsonl)
+    _scripts_jsonl(scripts, _heavy_place(folder, heavy, "scripts.jsonl"))
     if mirror is not None:
         _mirror(con, scripts, mirror)
     _alignments_jsonl(con, alignments, folder / "alignments.jsonl")
@@ -757,8 +748,28 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
     (folder / "catalog.json").write_text(json.dumps(d, ensure_ascii=False, indent=1))
     _articles_csv(con, folder / "articles.csv")
     _repositories_csv(con, folder / "repositories.csv")
-    public_db(con, folder / "oscr_public.db")
+    public_db(con, _heavy_place(folder, heavy, "oscr_public.db"))
     return folder / "catalog.json"
+
+
+def _heavy_place(folder: Path, heavy: Path | None, name: str) -> Path:
+    """Where a file of gigabytes rewritten each night (`scripts.jsonl`, `oscr_public.db`) is written:
+    in `heavy` (the external disk), linked from `folder` under the same name, so that the internal
+    disk holds none of it (the owner's rule, 2026-12-04); in `folder` itself when `heavy` is None."""
+    here = folder / name
+    if heavy is None or heavy.resolve() == folder.resolve():
+        if here.is_symlink():
+            here.unlink()
+        return here
+    heavy.mkdir(parents=True, exist_ok=True)
+    there = heavy / name
+    if here.exists() and not here.is_symlink():
+        here.unlink()
+    if here.is_symlink() and os.path.realpath(here) != str(there.resolve()):
+        here.unlink()
+    if not here.is_symlink():
+        here.symlink_to(there.resolve())
+    return there
 
 
 def _articles_csv(con: sqlite3.Connection, path: Path) -> None:
@@ -901,15 +912,19 @@ def remove_public_db_leftovers(folder: Path) -> int:
     """Delete what a dead build of the public database left in `folder` (oscr_public.tmp and its
     -journal, -wal, -shm): the bytes freed. A run that dies keeps about the size of the public
     database there, which counted as used space in the next night's preflight (2026-11-05)."""
-    tmp = Path(folder) / "oscr_public.tmp"
+    folders = [Path(folder)]
+    if (Path(folder) / "oscr_public.db").is_symlink():     # built on the external disk (_heavy_place)
+        folders.append(Path(os.path.realpath(Path(folder) / "oscr_public.db")).parent)
     freed = 0
-    for leftover in (tmp, Path(f"{tmp}-journal"), Path(f"{tmp}-wal"), Path(f"{tmp}-shm")):
-        try:
-            size = leftover.stat().st_size
-            leftover.unlink()
-            freed += size
-        except FileNotFoundError:
-            pass
+    for where in folders:
+        tmp = where / "oscr_public.tmp"
+        for leftover in (tmp, Path(f"{tmp}-journal"), Path(f"{tmp}-wal"), Path(f"{tmp}-shm")):
+            try:
+                size = leftover.stat().st_size
+                leftover.unlink()
+                freed += size
+            except FileNotFoundError:
+                pass
     return freed
 
 

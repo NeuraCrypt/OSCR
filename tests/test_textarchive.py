@@ -163,3 +163,15 @@ def test_an_old_database_gains_the_column_and_the_table(tmp_path):
     cols = [r[1] for r in con.execute("PRAGMA table_info(file)")]
     assert "archived" in cols
     assert con.execute("SELECT name FROM sqlite_master WHERE name = 'text_archive'").fetchone()
+
+
+def test_the_pages_the_texts_left_are_given_back_once_incremental(tmp_path, archive):
+    con = _world(tmp_path)
+    con.execute("UPDATE file SET text = text || ? ", ("x = 1\n" * 4000,))
+    _aged(con)
+    assert textarchive.release(con) == 0                     # not incremental: SQLite keeps its pages
+    con.execute("PRAGMA auto_vacuum = INCREMENTAL")
+    con.execute("VACUUM")
+    textarchive.run(con, archive)
+    assert textarchive.release(con) > 0
+    assert con.execute("PRAGMA freelist_count").fetchone()[0] == 0
