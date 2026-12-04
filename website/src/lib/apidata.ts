@@ -101,9 +101,16 @@ export function apiPaper(a: Article, shard = "") {
 
 /** One repository's public API record. `shard` names its static file (for the `source` link). */
 export type ApiRepo = ReturnType<typeof apiRepo>;
+// A paper by its slug, built once: a search of the whole list for each citing paper of each
+// repository grew with the square of the catalogue (37,732 repositories, 268,188 papers on 2026-12-03).
+let bySlug: Map<string, (typeof catalog.articles)[number]> | undefined;
 export function apiRepo(r: RepoFacts, shard = "") {
+  if (!bySlug) {
+    bySlug = new Map();
+    for (const x of catalog.articles) if (!bySlug.has(x.slug)) bySlug.set(x.slug, x);  // the first, as find gave
+  }
   const papers = (citing.get(r.repo) ?? []).map((slug) => {
-    const a = catalog.articles.find((x) => x.slug === slug);
+    const a = bySlug!.get(slug);
     return a ? { doi: a.doi, title: a.title, record: recordUrl(a) } : { doi: "", title: "", record: `/paper/${slug}/` };
   });
   return {
