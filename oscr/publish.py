@@ -223,10 +223,40 @@ def _run_once(step: list[str], website: Path, env: dict) -> subprocess.Completed
     # upload of the day's changes can take well over half an hour, so allow 90 minutes a step,
     # and BUILD_TIMEOUT_S for the build.
     timeout = BUILD_TIMEOUT_S if step[:3] == ["npm", "run", "build"] else 5400
-    r = subprocess.run(step, cwd=website, env=env, capture_output=True, text=True, timeout=timeout)
+    r = run_group(step, website, env, timeout)
     if r.returncode != 0:
         raise RuntimeError(f"{' '.join(step[:4])} failed: " + (r.stderr or r.stdout).strip()[-600:])
     return r
+
+
+def _run_in_group(step: list[str], cwd: Path, env: dict, timeout: float) -> subprocess.CompletedProcess:
+    """`subprocess.run(step, capture_output=True, text=True, timeout=timeout)`, in a process group of
+    its own that is killed WHOLE at the timeout. subprocess.run kills only its direct child: `npm run
+    build` died but its `sh` and `astro build` kept running, orphaned, for hours (seen 2026-12-03), so
+    the next try built into the same folder beside them, with half the memory."""
+    with subprocess.Popen(step, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, start_new_session=True) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(p)
+            out, err = p.communicate()
+            raise subprocess.TimeoutExpired(step, timeout, output=out, stderr=err) from None
+        except BaseException:
+            _kill_group(p)
+            raise
+    return subprocess.CompletedProcess(step, p.returncode, out, err)
+
+
+#: The build's and the deploy's runner (the tests put subprocess.run's fakes in its place).
+run_group = _run_in_group
+
+
+def _kill_group(p: subprocess.Popen) -> None:
+    try:
+        os.killpg(p.pid, 9)
+    except (ProcessLookupError, PermissionError):
+        p.kill()
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -254,7 +284,7 @@ def _deploy(step: list[str], website: Path, env: dict) -> subprocess.CompletedPr
     for attempt in range(1, DEPLOY_ATTEMPTS + 1):
         started = time.monotonic()
         try:
-            r = subprocess.run(step, cwd=website, env=env, capture_output=True, text=True, timeout=5400)
+            r = run_group(step, website, env, 5400)
         except subprocess.TimeoutExpired as e:
             partial = f"{_text(e.stdout)}\n{_text(e.stderr)}"
             count = _assets_left(partial)

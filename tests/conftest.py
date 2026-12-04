@@ -32,6 +32,18 @@ REAL_PREFLIGHT = preflight.run
 
 
 @pytest.fixture(autouse=True)
+def build_and_deploy_through_subprocess_run(monkeypatch):
+    """The build and the deploy run through publish.run_group (a process group killed whole at its
+    timeout); the tests fake subprocess.run, so it goes through subprocess.run here. Its own test
+    calls publish._run_in_group."""
+    import subprocess
+
+    from oscr import publish
+    monkeypatch.setattr(publish, "run_group", lambda step, cwd, env, timeout: subprocess.run(
+        step, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout))
+
+
+@pytest.fixture(autouse=True)
 def nightly_stays_on_this_test(monkeypatch):
     monkeypatch.setattr(preflight, "run", lambda cfg, dataset, cloudflare, **kw: [])
     monkeypatch.setattr(nightly, "stay_awake", lambda: None)

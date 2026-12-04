@@ -1,6 +1,7 @@
 // The harvester's public export, read once when the site is built.
 // See scripts/data.mjs: it comes from CATALOG_DIR, always exported in public mode.
 import { existsSync, readFileSync } from "node:fs";
+import { textReader } from "./textlot";
 import raw from "../data/catalog.json";
 import { BLOCK_ID } from "./blockid.ts";
 import { dayInWords } from "./format";
@@ -237,7 +238,14 @@ export function lotEntry(d: Repo): LotEntry | undefined {
         f.source_url = webUrl(f.source_url);
         // The text lives in the digest lots; fill it back in so the build can inline the first file
         // (the reader fetches the others itself). null when OSCR keeps no copy of this file.
-        f.text = f.text_lot && f.sha256 ? lotText(f.text_lot, f.sha256) ?? null : null;
+        // Read when asked for, never kept: keeping every text (10 GB on the whole stock) made the
+        // build run out of memory (src/lib/textlot.ts).
+        const { text_lot: textLot, sha256 } = f;
+        Object.defineProperty(f, "text", {
+          get: () => (textLot && sha256 ? lotText(textLot, sha256) ?? null : null),
+          enumerable: true,
+          configurable: true,
+        });
       }
     lots.set(d.lot, lot);
   }
@@ -246,13 +254,9 @@ export function lotEntry(d: Repo): LotEntry | undefined {
 
 /** The text of one file, read from its digest lot (public/scripts/NN.json, keyed by sha256) at build
  *  time: for the file the reader inlines into a paper's page. undefined when the lot has no copy. */
-const textLots = new Map<string, Record<string, { text: string }>>();
+const readText = textReader("public/scripts");
 export function lotText(textLot: string, sha256: string): string | undefined {
-  if (!textLots.has(textLot)) {
-    const path = `public/scripts/${textLot}.json`;
-    textLots.set(textLot, existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
-  }
-  return textLots.get(textLot)![sha256]?.text;
+  return readText(textLot, sha256);
 }
 
 /** A paper's code blocks with an identifier (oscr/blocks.py, src/lib/block.ts): one per block, in

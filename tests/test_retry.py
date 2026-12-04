@@ -129,3 +129,34 @@ def test_a_deploy_try_stopped_at_the_limit_says_its_last_lines(monkeypatch, tmp_
         publish._deploy(["npx", "wrangler", "deploy"], tmp_path, {})
     out = capsys.readouterr().out
     assert "try 1: Found 750 new or modified static assets, stopped after" in out and "Uploading 700/750" in out
+
+
+def test_a_step_stopped_at_its_limit_leaves_no_process_behind(tmp_path):
+    # 2026-12-03: subprocess.run killed `npm run build` at its limit, but its `astro build` kept
+    # running, orphaned, for hours. The whole process group goes now.
+    import os
+    import sys
+    import time
+    marker = tmp_path / "child.pid"
+    script = ("import os, subprocess, sys, time\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+              f"open({str(marker)!r}, 'w').write(str(c.pid))\n"
+              "time.sleep(60)\n")
+    with pytest.raises(subprocess.TimeoutExpired):
+        publish._run_in_group([sys.executable, "-c", script], tmp_path, dict(os.environ), 2)
+    child = int(marker.read_text())
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("the grandchild outlived the limit")
+
+
+def test_a_step_in_its_group_gives_its_output(tmp_path):
+    import os
+    import sys
+    r = publish._run_in_group([sys.executable, "-c", "print('ok')"], tmp_path, dict(os.environ), 30)
+    assert r.returncode == 0 and r.stdout.strip() == "ok"
