@@ -121,6 +121,8 @@ def _reference_public_db(con: sqlite3.Connection, path: Path, report=lambda m: N
     target.execute("DROP TABLE IF EXISTS contact")
     # Nor who asked not to be kept (their ORCID iD, their addresses' digests: oscr/contacts.py, migration 9).
     target.execute("DROP TABLE IF EXISTS contact_suppressed")
+    # Where the Mac archived the scripts' texts (oscr/textarchive.py, 2026-12-04): nothing archived here.
+    target.execute("DROP TABLE IF EXISTS text_archive")
     step("email masking")
     last = 0
     while batch := target.execute("SELECT rowid, text FROM file WHERE rowid > ? AND text LIKE '%@%' ORDER BY rowid LIMIT ?",

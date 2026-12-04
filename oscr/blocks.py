@@ -92,7 +92,7 @@ def _swhids(con: sqlite3.Connection) -> Any:
 
     def swhid(repo: str, path: str) -> str:
         if (repo, path) not in seen:
-            f = con.execute("SELECT text, digest FROM file WHERE repo = ? AND path = ?", (repo, path)).fetchone()
+            f = con.execute("SELECT file_text(text, archived) AS text, digest FROM file WHERE repo = ? AND path = ?", (repo, path)).fetchone()
             seen[(repo, path)] = content_swhid(f["text"], f["digest"] or "") if f else ""
         return seen[(repo, path)]
     return swhid

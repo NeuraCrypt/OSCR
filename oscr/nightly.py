@@ -28,7 +28,12 @@ from . import catalog, cycles, preflight, watchdog
 NIGHT_MARGIN_S = 30 * 60
 #: Each step's own limit, in seconds (the longest seen on 2026-11-06: export 5 h, deploy with its
 #: build 7 h 11, when the 1,024 lots were all sent again every night). Any other step: STEP_LIMIT_S.
-STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset": 3 * 3600, "deploy": 6 * 3600}
+STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset": 3 * 3600, "deploy": 6 * 3600,
+                                   "archive": 3600}
+#: The text archive's own time within its step (it stops between batches, cleanly, before the limit).
+ARCHIVE_WORK_S = 40 * 60
+#: Papers whose code text is archived are aligned at night, while the external disk is awake.
+ALIGN_ARCHIVED_S = 15 * 60
 STEP_LIMIT_S = 3600
 #: A resumption with less time than this before the night's end does not start: the 04:17 run is near.
 MIN_START_S = 20 * 60
@@ -134,6 +139,34 @@ def _forge(con: Any, client: Any, cfg: dict[str, str], out: Path, say: Callable[
     return errors
 
 
+def _archive(con: Any, client: Any, cfg: dict[str, str], cid: int, until: float, say: Callable[[str], None]) -> None:
+    """The internal disk keeps the live engine only (the owner's rule, 2026-12-04): the scripts' texts
+    fetched long ago go to the archive on the external disk, checked before they leave the database
+    (oscr/textarchive.py); then the papers whose code text is archived are aligned, while that disk is
+    awake. Never a reason for the night to stop: the export reads the texts wherever they are."""
+    from . import harvest, publish, textarchive
+    root = textarchive.default_root(cfg, publish.WEBSITE)
+    if root is None:
+        return
+    try:
+        with cycles.step(cid, "archive"), limited("archive", until):
+            budget = int(float(cfg.get("OSCR_TEXT_ARCHIVE_GB", "8")) * 2**30)
+            say(str(textarchive.run(con, root, budget_bytes=budget, deadline=time.time() + ARCHIVE_WORK_S,
+                                    report=say)))
+            if time.localtime().tm_wday == 6:
+                # Once a week, every sealed segment against its checksum (each one is read back when written).
+                problems = textarchive.verify(root)
+                say("text archive: " + ("; ".join(problems) if problems else "every segment matches its checksum"))
+            aligned = harvest.align_pending(con, client, deadline=time.time() + ALIGN_ARCHIVED_S,
+                                            report=lambda _: None, archived=True)
+            con.commit()
+            say(f"text archive: {aligned} papers aligned with archived code")
+    except NightTooLong as e:
+        say(f"text archive stopped: {e}")
+    except Exception as e:  # noqa: BLE001, recorded by cycles.step; the export goes on
+        say(f"text archive failed: {e}")
+
+
 def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, cloudflare: str,
         resume: bool = False) -> int:
     def say(message: str) -> None:
@@ -222,6 +255,9 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
         figures()
         cycles.finish_cycle(cid, ok=False, detail=str(e))
         return SystemExit(f"{time.strftime('%Y-%m-%d %H:%M')} {e}")
+
+    if not resuming:
+        _archive(con, client, cfg, cid, until, say)
 
     if "export" in todo:
         try:

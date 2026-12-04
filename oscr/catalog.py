@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from . import methods
+from . import methods, textarchive
 
 #: Script texts and matches are served in LOTS, loaded on demand: the pages stay light,
 #: and a static host serves them as they are.
@@ -321,7 +321,7 @@ def figures(con: sqlite3.Connection) -> dict[str, Any]:
                             f"WHERE l.role = 'code' AND r.swh_archived = 1 AND l.article_id IN ({IN_SCOPE_IDS})"),
         "scripts": q("SELECT COALESCE(SUM(n_scripts), 0) FROM repository WHERE repo IN "
                      f"(SELECT repo FROM link WHERE role = 'code' AND article_id IN ({IN_SCOPE_IDS}))"),
-        "scripts_read": q(f"SELECT COUNT(*) FROM file WHERE kind = 'script' AND text IS NOT NULL "
+        "scripts_read": q(f"SELECT COUNT(*) FROM file WHERE kind = 'script' AND {textarchive.HELD} "
                           f"AND repo IN ({PUBLIC_REPOS})"),
         "alignments": q(f"SELECT COUNT(*) FROM alignment WHERE article_id IN ({IN_SCOPE_IDS})"),
         "aligned_papers": q(f"SELECT COUNT(DISTINCT article_id) FROM alignment WHERE article_id IN ({IN_SCOPE_IDS})"),
@@ -534,6 +534,11 @@ def _original_bytes(text: str):
             continue
 
 
+#: A `file` row as the export reads it: the text in the row, or the one archived on the external disk.
+FILE_COLUMNS = ("repo, path, version, language, kind, size, lines, digest, truncated, note, fetched_at, "
+                "file_text(text, archived) AS text")
+
+
 def script_lots(con: sqlite3.Connection, public: bool) -> dict[int, dict[str, Any]]:
     """The scripts, repository by repository, split into lots by `lot_of(repo)`.
 
@@ -567,7 +572,7 @@ def script_lots(con: sqlite3.Connection, public: bool) -> dict[int, dict[str, An
         except ValueError:
             listed = set()
         files = []
-        for f in con.execute("SELECT * FROM file WHERE repo = ? ORDER BY kind DESC, path", (repo,)):
+        for f in con.execute(f"SELECT {FILE_COLUMNS} FROM file WHERE repo = ? ORDER BY kind DESC, path", (repo,)):
             file_withheld = public and (repo, f["path"]) in held.files
             is_note = f["kind"] == "note"
             text = None if (repo_withheld or file_withheld or is_note) else f["text"]
@@ -887,7 +892,9 @@ MASK_BATCH = 2000
 
 #: Tables that never leave the Mac: dropped from the public database (the raw records, the history,
 #: who corrected a record, the authors' contacts and who asked not to be kept).
-PUBLIC_DB_DROPPED = frozenset({"epmc_record", "openalex_record", "version", "link_edit", "contact", "contact_suppressed"})
+PUBLIC_DB_DROPPED = frozenset({"epmc_record", "openalex_record", "version", "link_edit", "contact", "contact_suppressed",
+                               # Where this Mac archived the scripts' texts (oscr/textarchive.py): the copy holds the texts.
+                               "text_archive"})
 
 
 def remove_public_db_leftovers(folder: Path) -> int:
@@ -956,6 +963,8 @@ def _fill_public_db(target: sqlite3.Connection, con: sqlite3.Connection, source:
     target.execute("PRAGMA main.journal_mode = OFF")
     target.create_function("oscr_mask_emails", 1, lambda t: mask_emails(t) if isinstance(t, str) else t,
                            deterministic=True)
+    # The texts archived on the external disk come back into the copy (oscr/textarchive.py).
+    textarchive.register(target)
     # One read of the source from the first row to the last: the harvester keeps writing (WAL), the
     # public database is one consistent moment of it, as the backup was.
     target.execute("BEGIN")
@@ -1067,9 +1076,12 @@ def _fill_public_db(target: sqlite3.Connection, con: sqlite3.Connection, source:
     step("email masking")
     copy_once("file", [orphan], {
         "text": f"CASE WHEN {unlicensed} OR {held_text} OR {not_verified} THEN NULL "
+                "WHEN text IS NULL THEN oscr_mask_emails(file_text(text, archived)) "
                 "WHEN text LIKE '%@%' THEN oscr_mask_emails(text) ELSE text END",
         "note": f"CASE WHEN {unlicensed} THEN {notes['lic']} WHEN {held_text} THEN {notes['held']} "
-                f"WHEN {not_verified} AND text IS NOT NULL THEN {notes['unv']} ELSE note END"})
+                f"WHEN {not_verified} AND {textarchive.HELD} THEN {notes['unv']} ELSE note END",
+        # The copy holds the text itself: nothing in it points to this Mac's archive.
+        "archived": "''"})
     for table in ("alive_check", "repo_feature", "repo_tool", "script_manifest"):
         copy_once(table, [orphan])
     step("orphan datasets, authors, funders, journals, topics")

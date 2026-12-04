@@ -116,6 +116,15 @@ license audit: `docs/SCRIPT_STORAGE.md`; code: `oscr/scriptstore.py`, `oscr scri
   no licence: the file is still SHOWN on the site, but it does not leave in bulk (`catalog.copyable`,
   `PUBLISHABLE`; audited with `oscr scripts audit`, figures in `docs/SCRIPT_STORAGE.md`; re-audited
   before each publication).
+- **The text archive** (decided 2026-12-04, the owner's rule: the internal disk keeps the live engine
+  only, the external disk is touched once a night): every night, before the export, the scripts' texts
+  fetched more than 7 days ago leave `oscr.db` for sealed segments on Expansion (`archive/texts/
+  segments/NNNNN.db`, zstd, deduplicated by the text's SHA-256, a `.sha256` beside each), read back and
+  checked BEFORE the row's text is emptied; `file.archived` says where (`"<segment>:<sha256>"`). Every
+  reader asks `file_text(text, archived)` and "has a copy" is `textarchive.HELD`; a sealed segment
+  never changes. The harvester never reads the archive during the day: a paper whose code text is
+  archived is aligned by the night (`align_pending(archived=True)`). An unreadable archive raises,
+  never reads as empty (`oscr/textarchive.py`, `oscr archive run|verify|rebuild|status`).
 - **Shown from the source** stays only as a graceful **fallback**: if a digest lot unexpectedly lacks
   a file, the reader's browser fetches it from where its authors published it, at the pinned commit or
   record (GitHub, GitLab.com, Bitbucket, Codeberg, Hugging Face, Zenodo; any other forge, and a file

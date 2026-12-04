@@ -185,7 +185,7 @@ def collect(path: Path) -> Data:
     try:
         con.execute("BEGIN")  # one snapshot for every query, while the harvester writes
         code_repos = "SELECT repo FROM link WHERE role = 'code'"
-        scripts = f"FROM file WHERE kind = 'script' AND text IS NOT NULL AND repo IN ({code_repos})"
+        scripts = f"FROM file WHERE kind = 'script' AND (text IS NOT NULL OR archived != '') AND repo IN ({code_repos})"
         marks = ",".join("?" * len(CODE_STATUSES))
         d = Data()
         d.papers_read = _one(con, "SELECT COUNT(*) FROM article WHERE scanned_at IS NOT NULL")

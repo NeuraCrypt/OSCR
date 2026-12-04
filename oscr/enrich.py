@@ -273,7 +273,8 @@ def repository_facts(con: sqlite3.Connection, repo: str, now: float | None = Non
     if seen and (r["verified_at"] or 0) <= seen["computed_at"]:
         return False
     paths = json.loads(r["files"] or "[]")
-    stored = con.execute("SELECT path, language, text FROM file WHERE repo = ? AND text IS NOT NULL", (repo,)).fetchall()
+    stored = con.execute("SELECT path, language, file_text(text, archived) AS text FROM file WHERE repo = ? "
+                         "AND (text IS NOT NULL OR archived != '')", (repo,)).fetchall()
     if not paths:
         paths = [s["path"] for s in stored]
     f = repofeatures.features(paths)

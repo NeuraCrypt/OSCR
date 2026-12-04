@@ -91,9 +91,14 @@ def _license_files(con: sqlite3.Connection, repo: str, kind: str) -> list[sqlite
     """The repository's license files: at its root for a git repository; at the root or
     one folder down for an archive (a release zip holds `name-v1.0/LICENSE`)."""
     depth = 0 if kind == "forge" else 1
-    rows = con.execute("SELECT path, text FROM file WHERE repo = ? AND text IS NOT NULL AND text != '' "
-                       "ORDER BY length(path), path", (repo,)).fetchall()
-    return [r for r in rows if r["path"].count("/") <= depth and _LICENSE_FILE.match(r["path"].rsplit("/", 1)[-1])]
+    # The paths first, the text of the license files only (an archived text is read from the external
+    # disk: never the whole repository's).
+    paths = [r["path"] for r in con.execute(
+        "SELECT path FROM file WHERE repo = ? AND ((text IS NOT NULL AND text != '') OR archived != '') "
+        "ORDER BY length(path), path", (repo,))]
+    wanted = [p for p in paths if p.count("/") <= depth and _LICENSE_FILE.match(p.rsplit("/", 1)[-1])]
+    return [con.execute("SELECT path, file_text(text, archived) AS text FROM file WHERE repo = ? AND path = ?",
+                        (repo, p)).fetchone() for p in wanted]
 
 
 def verified_license(con: sqlite3.Connection, repo: sqlite3.Row) -> tuple[str, str] | None:
@@ -111,7 +116,7 @@ def audit(con: sqlite3.Connection) -> dict[str, Any]:
     """What would leave the Mac, and why the rest stays."""
     out: dict[str, Any] = {"published": {}, "held": {}, "mismatch": []}
     rows = con.execute("SELECT r.*, COUNT(f.path) AS n FROM repository r JOIN file f ON f.repo = r.repo "
-                       "WHERE f.text IS NOT NULL AND f.text != '' GROUP BY r.repo").fetchall()
+                       "WHERE ((f.text IS NOT NULL AND f.text != '') OR f.archived != '') GROUP BY r.repo").fetchall()
     for r in rows:
         v = verified_license(con, r)
         if v:
@@ -142,8 +147,9 @@ def _publishable(con: sqlite3.Connection) -> Iterable[tuple[sqlite3.Row, tuple[s
         v = verified_license(con, r)
         if not v:
             continue
-        files = [f for f in con.execute("SELECT path, version, language, lines, truncated, text FROM file WHERE repo = ? "
-                                        "AND text IS NOT NULL AND text != '' ORDER BY path", (r["repo"],)).fetchall()
+        files = [f for f in con.execute("SELECT path, version, language, lines, truncated, file_text(text, archived) AS text "
+                                        "FROM file WHERE repo = ? AND ((text IS NOT NULL AND text != '') OR archived != '') "
+                                        "ORDER BY path", (r["repo"],)).fetchall()
                  if (r["repo"], f["path"]) not in held.files]
         if files:
             yield r, v, files

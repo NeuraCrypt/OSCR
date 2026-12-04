@@ -237,6 +237,10 @@ def open_db(path: Path | str) -> sqlite3.Connection:
     con.execute("INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)", (str(BASE_VERSION),))
     con.commit()
     migrate(con)
+    # Every reader of a script's text asks file_text(text, archived): the row's, or the archive's
+    # (oscr/textarchive.py).
+    from . import textarchive
+    textarchive.register(con)
     return con
 
 

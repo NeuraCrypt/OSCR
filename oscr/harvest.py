@@ -366,14 +366,23 @@ def conclude(con: sqlite3.Connection, article_id: str, opts: Options) -> str:
 
 
 def align_article(con: sqlite3.Connection, client: Client, article_id: str, *,
-                  xml: str | None = None) -> int:
+                  xml: str | None = None, archived: bool = True) -> int:
     """Compute the paper ↔ code matches of a paper whose code text is stored. The full
-    text comes from the cache (kept forever) unless given. Returns the number of pairs."""
+    text comes from the cache (kept forever) unless given. Returns the number of pairs.
+
+    `archived=False` (the harvester, all day): a paper whose code text is partly archived on the
+    external disk (oscr/textarchive.py) is left for the night's `align_pending`, which reads the
+    archive while that disk is awake; nothing is saved for it now (a partial match would stay)."""
     from . import align
-    files = [dict(repo=f["repo"], path=f["path"], language=f["language"], text=f["text"]) for f in con.execute(
-        "SELECT DISTINCT f.repo, f.path, f.language, f.text FROM file f JOIN link l ON l.repo = f.repo "
-        "WHERE l.article_id = ? AND l.role = 'code' AND f.kind = 'script' AND f.text IS NOT NULL",
-        (article_id,))]
+    rows = con.execute(
+        "SELECT DISTINCT f.repo, f.path, f.language, f.text, f.archived FROM file f "
+        "JOIN link l ON l.repo = f.repo WHERE l.article_id = ? AND l.role = 'code' AND f.kind = 'script' "
+        "AND (f.text IS NOT NULL OR f.archived != '')", (article_id,)).fetchall()
+    if not archived and any(f["text"] is None for f in rows):
+        return 0
+    files = [dict(repo=f["repo"], path=f["path"], language=f["language"],
+                  text=f["text"] if f["text"] is not None else con.execute(
+                      "SELECT file_text(NULL, ?)", (f["archived"],)).fetchone()[0]) for f in rows]
     if not files:
         con.execute("DELETE FROM alignment WHERE article_id = ?", (article_id,))
         return 0
@@ -386,10 +395,12 @@ def align_article(con: sqlite3.Connection, client: Client, article_id: str, *,
     return db.save_alignment(con, article_id, align.align(xml, files), align.METHOD)
 
 
-def _align_quietly(con: sqlite3.Connection, client: Client, article_id: str, xml: str | None = None) -> None:
-    """Matches are a bonus: a failure is logged, it never costs the paper its scan."""
+def _align_quietly(con: sqlite3.Connection, client: Client, article_id: str, xml: str | None = None, *,
+                   archived: bool = False) -> None:
+    """Matches are a bonus: a failure is logged, it never costs the paper its scan. The external
+    disk is not read here (all day): what needs an archived text waits for the night."""
     try:
-        align_article(con, client, article_id, xml=xml)
+        align_article(con, client, article_id, xml=xml, archived=archived)
         con.commit()
     except Outage:
         raise
@@ -400,20 +411,24 @@ def _align_quietly(con: sqlite3.Connection, client: Client, article_id: str, xml
 
 
 def align_pending(con: sqlite3.Connection, client: Client, *, force: bool = False,
-                  deadline: float | None = None, report: Callable[[str], None] = print) -> int:
+                  deadline: float | None = None, report: Callable[[str], None] = print,
+                  archived: bool = True) -> int:
     """Compute the matches of papers with stored code text that have none yet, or
-    that were computed by another method, or all of them with `force`."""
+    that were computed by another method, or all of them with `force`. `archived=False` (the
+    harvester's daily round) leaves the papers whose text is archived for the night."""
     from . import align
     ids = [r["id"] for r in con.execute(
         "SELECT a.id FROM article a WHERE a.status LIKE 'code_%' AND EXISTS (SELECT 1 FROM link l "
         "JOIN file f ON f.repo = l.repo WHERE l.article_id = a.id AND l.role = 'code' AND f.kind = 'script' "
-        "AND f.text IS NOT NULL) AND (? OR NOT EXISTS (SELECT 1 FROM alignment x WHERE x.article_id = a.id "
-        "AND x.method = ?)) ORDER BY a.published DESC", (int(force), align.METHOD))]
+        "AND (f.text IS NOT NULL OR f.archived != '')) AND (? OR NOT EXISTS (SELECT 1 FROM alignment x WHERE x.article_id = a.id "
+        "AND x.method = ?)) AND (? OR NOT EXISTS (SELECT 1 FROM link l2 JOIN file f2 ON f2.repo = l2.repo "
+        "WHERE l2.article_id = a.id AND l2.role = 'code' AND f2.kind = 'script' AND f2.text IS NULL "
+        "AND f2.archived != '')) ORDER BY a.published DESC", (int(force), align.METHOD, int(archived)))]
     done = 0
     for i in ids:
         if deadline is not None and time.time() >= deadline:
             break
-        _align_quietly(con, client, i)
+        _align_quietly(con, client, i, archived=archived)
         done += 1
         if done % 25 == 0:
             report(f"  … {done} papers aligned")
@@ -611,7 +626,7 @@ def watch(con: sqlite3.Connection, client: Client, domain: str, opts: Options, *
             if time.time() - float(db.cursor(con, "watch:reverification", "0")) >= reverification_s:
                 n = reverify(con, client, opts, deadline=time.time() + slice_s)
                 aligned = align_pending(con, client, deadline=time.time() + slice_s,
-                                        report=lambda _: None) if opts.align else 0
+                                        report=lambda _: None, archived=False) if opts.align else 0
                 db.set_cursor(con, "watch:reverification", str(time.time()))
                 con.commit()
                 report(f"{_now()} re-verification: {n} papers taken up again, {aligned} aligned")

@@ -517,7 +517,7 @@ def run_push(runner: Runner, job: dict[str, Any]) -> Outcome:
     pinned = sorted({r["commit_sha"] for r in runner.d1.query(
         f"SELECT DISTINCT commit_sha FROM traced_paths WHERE {_where(row['forge'], row['repo_id'])}")})
     known = runner.con.execute("SELECT commit_id FROM repository WHERE repo = ?", (key,)).fetchone() if key else None
-    copies = bool(key and runner.con.execute("SELECT 1 FROM file WHERE repo = ? AND text IS NOT NULL LIMIT 1",
+    copies = bool(key and runner.con.execute("SELECT 1 FROM file WHERE repo = ? AND (text IS NOT NULL OR archived != '') LIMIT 1",
                                              (key,)).fetchone())
     if not pinned and not copies:
         return Outcome("skipped", message="No tracing map or script copy points to this repository: nothing to check.")

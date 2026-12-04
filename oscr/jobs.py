@@ -167,8 +167,8 @@ class MacHarvester:
             fulltext = (a["fulltext_id"] or a["pmcid"]) if a else ""
             marks = ",".join("?" * len(repos or []))
             files = [dict(repo=f["repo"], path=f["path"], language=f["language"], text=f["text"]) for f in con.execute(
-                f"SELECT repo, path, language, text FROM file WHERE repo IN ({marks}) AND kind = 'script' "
-                "AND text IS NOT NULL", tuple(repos or []))] if repos else []
+                f"SELECT repo, path, language, file_text(text, archived) AS text FROM file WHERE repo IN ({marks}) "
+                "AND kind = 'script' AND (text IS NOT NULL OR archived != '')", tuple(repos or []))] if repos else []
             if not files:
                 return 0
             if not fulltext:
