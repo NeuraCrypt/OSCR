@@ -252,10 +252,13 @@ export function lotEntry(d: Repo): LotEntry | undefined {
   return lots.get(d.lot)![d.repo];
 }
 
-/** The text of one file, read from its digest lot (public/scripts/NN.json, keyed by sha256) at build
- *  time: for the file the reader inlines into a paper's page. undefined when the lot has no copy. */
-const readText = textReader("public/scripts");
+/** The text of one file, read from its lot (`<lot>.json`, keyed by sha256) at build time: for the file
+ *  the reader inlines into a paper's page. The lots are in SCRIPT_LOTS_DIR when the nightly sets it
+ *  (oscr/scriptlots.py, outside the site's sources), in public/scripts otherwise. undefined when the
+ *  lot has no copy. Read by byte range, never kept (src/lib/textlot.ts). */
+const readText = textReader(process.env.SCRIPT_LOTS_DIR || "public/scripts");
 export function lotText(textLot: string, sha256: string): string | undefined {
+  if (!/^\d{1,6}$/.test(textLot)) return undefined;
   return readText(textLot, sha256);
 }
 

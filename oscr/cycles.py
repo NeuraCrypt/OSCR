@@ -45,6 +45,8 @@ def _db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS step(
             id INTEGER PRIMARY KEY, cycle_id INTEGER, name TEXT, started REAL,
             finished REAL, status TEXT, detail TEXT);
+        CREATE TABLE IF NOT EXISTS measure(
+            cycle_id INTEGER, name TEXT, value REAL, PRIMARY KEY (cycle_id, name));
         """
     )
     return con
@@ -70,6 +72,27 @@ def finish_cycle(cycle_id: int, ok: bool = True, detail: str = "") -> None:
             "UPDATE cycle SET finished = ?, status = ?, detail = ? WHERE id = ?",
             (time.time(), "ok" if ok else "failed", _readable(detail), cycle_id),
         )
+
+
+def measure(cycle_id: int, name: str, value: float | None) -> None:
+    """One figure of a cycle, for the trend (oscr/nighttrend.py): the site's files, the largest one,
+    the free space of both disks, what was sent to Cloudflare. None: not known, nothing recorded."""
+    if value is None:
+        return
+    with _db() as con:
+        con.execute("INSERT OR REPLACE INTO measure(cycle_id, name, value) VALUES (?, ?, ?)",
+                    (cycle_id, name, float(value)))
+
+
+def measures(cycle_ids: list[int]) -> dict[int, dict[str, float]]:
+    out: dict[int, dict[str, float]] = {}
+    if not cycle_ids:
+        return out
+    with _db() as con:
+        for r in con.execute(f"SELECT cycle_id, name, value FROM measure WHERE cycle_id IN ({','.join('?' * len(cycle_ids))})",
+                             cycle_ids):
+            out.setdefault(r["cycle_id"], {})[r["name"]] = r["value"]
+    return out
 
 
 def skip_if_overrun(night_start: float, now: float | None = None) -> str:
@@ -163,7 +186,7 @@ def current() -> dict | None:
     """The latest cycle with its steps (crashes reaped first), or None if none yet."""
     reap()
     with _db() as con:
-        c = con.execute("SELECT * FROM cycle WHERE kind NOT IN ('test', 'skipped') ORDER BY id DESC LIMIT 1").fetchone()
+        c = con.execute("SELECT * FROM cycle WHERE kind NOT IN ('test', 'skipped', 'missed') ORDER BY id DESC LIMIT 1").fetchone()
         if not c:
             return None
         steps = con.execute("SELECT * FROM step WHERE cycle_id = ? ORDER BY id", (c["id"],)).fetchall()
@@ -178,26 +201,61 @@ def history(limit: int = 30) -> list[dict]:
             "SELECT * FROM cycle WHERE kind != 'test' ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()]
 
 
+#: The cycles a night's resumption looks at: those begun since its 04:17, and the one still going then
+#: (begun the evening before, 2026-11-05 20:32 to 2026-11-06 10:23): its failed step is resumed unless a
+#: later cycle did it again (the steps are read in order, the latest state wins).
+_WINDOW = "(c.started >= ? OR c.finished >= ? OR c.status = 'running') AND c.kind NOT IN ('test', 'skipped', 'missed')"
+
+
 def pending(since: float) -> tuple[bool, list[str]]:
     """Since `since`: whether the export succeeded, and the steps whose last state is not `ok`, in order."""
     reap()
     with _db() as con:
-        rows = con.execute("SELECT s.name, s.status FROM step s JOIN cycle c ON c.id = s.cycle_id "
-                           "WHERE c.started >= ? AND c.kind != 'test' ORDER BY s.id", (since,)).fetchall()
+        rows = con.execute(f"SELECT s.name, s.status FROM step s JOIN cycle c ON c.id = s.cycle_id "
+                           f"WHERE {_WINDOW} ORDER BY s.id", (since, since)).fetchall()
     last = {r["name"]: r["status"] for r in rows}
     return last.get("export") == "ok", [n for n, status in last.items() if status != "ok" and n != "preflight"]
+
+
+def export_begun(since: float) -> float | None:
+    """When the export that `pending(since)` counts began: what a resumption publishes."""
+    with _db() as con:
+        row = con.execute(f"SELECT s.started FROM step s JOIN cycle c ON c.id = s.cycle_id WHERE {_WINDOW} "
+                          "AND s.name = 'export' AND s.status = 'ok' ORDER BY s.id DESC LIMIT 1", (since, since)).fetchone()
+    return float(row["started"]) if row else None
 
 
 def failures(since: float) -> list[str]:
     """Since `since`: each step whose last state is not `ok`, with its exact message."""
     reap()
     with _db() as con:
-        rows = con.execute("SELECT s.name, s.status, s.detail FROM step s JOIN cycle c ON c.id = s.cycle_id "
-                           "WHERE c.started >= ? AND c.kind != 'test' ORDER BY s.id", (since,)).fetchall()
+        rows = con.execute(f"SELECT s.name, s.status, s.detail FROM step s JOIN cycle c ON c.id = s.cycle_id "
+                           f"WHERE {_WINDOW} ORDER BY s.id", (since, since)).fetchall()
     last = {r["name"]: r for r in rows}
     exported = "export" in last and last["export"]["status"] == "ok"
     return [f"{n}: {r['detail'] or r['status']}" for n, r in last.items()
             if r["status"] != "ok" and not (exported and n == "preflight")]
+
+
+def note_missed(night_start: float, next_start: float, now: float | None = None) -> str:
+    """The night from `night_start` to `next_start` began no publication at all (2026-11-06: the night
+    before ran over 04:17 and nothing started after it): recorded once as a `missed` cycle, and said.
+    Returns what was recorded, or "". Nothing is said before this file knows an earlier night."""
+    now = time.time() if now is None else now
+    with _db() as con:
+        if not con.execute("SELECT 1 FROM cycle WHERE started < ? AND kind NOT IN ('test', 'skipped', 'missed')",
+                           (night_start,)).fetchone():
+            return ""
+        if con.execute("SELECT 1 FROM cycle WHERE started >= ? AND started < ? AND kind IN ('nightly', 'resume')",
+                       (night_start, next_start)).fetchone():
+            return ""
+        if con.execute("SELECT 1 FROM cycle WHERE kind = 'missed' AND started = ?", (night_start,)).fetchone():
+            return ""
+        detail = (f"missed: no publication began for the night of "
+                  f"{time.strftime('%Y-%m-%d', time.localtime(night_start))} (04:17 to 04:17)")
+        con.execute("INSERT INTO cycle(kind, started, finished, status, pid, detail) VALUES ('missed', ?, ?, 'skipped', ?, ?)",
+                    (night_start, now, os.getpid(), detail))
+        return detail
 
 
 def failed_cycles(since: float) -> int:

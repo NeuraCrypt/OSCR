@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from oscr import community, cycles, net, nightly, preflight, reconcile, retry, watchdog
+from oscr import community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, watchdog
 
 FORGE_MIGRATIONS = sorted((Path(__file__).resolve().parents[1] / "migrations" / "d1-forge").glob("[0-9][0-9][0-9][0-9]_*.sql"))
 
@@ -29,6 +29,9 @@ def no_wait_between_retries(monkeypatch):
 
 #: The real checks, for tests/test_nightly.py: the others have no disk, network or login to look at.
 REAL_PREFLIGHT = preflight.run
+#: The real end of the night (the next 04:17, less the margin), for its own test: the others get twelve
+#: hours, whatever the hour they run at.
+REAL_NIGHT_END = nightly.night_end
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +50,7 @@ def build_and_deploy_through_subprocess_run(monkeypatch):
 def nightly_stays_on_this_test(monkeypatch):
     monkeypatch.setattr(preflight, "run", lambda cfg, dataset, cloudflare, **kw: [])
     monkeypatch.setattr(nightly, "stay_awake", lambda: None)
+    monkeypatch.setattr(nightly, "night_end", lambda now: now + 12 * 3600)
     monkeypatch.setattr(reconcile, "run", lambda cfg: "reconciled")
     monkeypatch.setattr(watchdog, "alert", lambda message: None)
 
@@ -103,6 +107,18 @@ def own_working_directory(tmp_path_factory, monkeypatch):
     """Each test runs in an empty working directory of its own: a relative path the code writes
     (Path("data/outreach"), Path("data/linkfeeds"), ...) lands there, never in the repository's data/."""
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
+
+
+#: The nightly's scripts' text lots live on the external disk, beside website/public
+#: (oscr/scriptlots.py): the real site_store is kept for its own test, every other test gets its own.
+REAL_SITE_STORE = scriptlots.site_store
+
+
+@pytest.fixture(autouse=True)
+def isolated_script_lots(tmp_path_factory, monkeypatch):
+    base = tmp_path_factory.mktemp("script-lots")
+    monkeypatch.setattr(scriptlots, "site_store", lambda website, cfg=None: scriptlots.Store.at(base))
+    monkeypatch.setattr(scriptlots, "heavy_folder", lambda website, cfg=None: None)
 
 
 @pytest.fixture(autouse=True)
