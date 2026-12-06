@@ -55,34 +55,46 @@ export function indexLot(buf: Buffer): LotIndex | null {
   return index.size === 0 && buf.toString("latin1").trim() !== "{}" ? null : index;
 }
 
-/** A reader of texts from digest lots in `folder`, with only their byte ranges kept in memory. */
-export function textReader(folder: string): (textLot: string, sha256: string) => string | undefined {
+/** A reader of texts from digest lots in `folder`, with `has`, which says whether a lot holds a file
+ *  without reading its text. Each lot is read ONCE, whole (one sequential read of the external disk),
+ *  to find its byte ranges, which are kept for the whole build (a few numbers a file); the bytes are not
+ *  kept. A text is then read by its own byte range (one seek), only for the file a page inlines: from
+ *  2026-12-04, when the lots moved to the external disk, reading every file's text for the reader's
+ *  facts (one seek of 21 ms each, hundreds of thousands of them) made the build pass its 3 hours. */
+export type TextReader = ((textLot: string, sha256: string) => string | undefined) & {
+  has: (textLot: string, sha256: string) => boolean;
+};
+
+export function textReader(folder: string): TextReader {
   const indexes = new Map<string, LotIndex | null>();
   const pathOf = (lot: string) => `${folder}/${lot}.json`;
-  return (textLot, sha256) => {
-    const path = pathOf(textLot);
-    if (!indexes.has(textLot)) indexes.set(textLot, existsSync(path) ? indexLot(readFileSync(path)) : new Map());
-    const index = indexes.get(textLot);
-    if (index === null) {
-      // Not in the expected shape: read it the slow way, for this call only.
-      const lot = JSON.parse(readFileSync(path, "utf8")) as Record<string, { text?: string }>;
-      return lot[sha256]?.text;
+  const indexOf = (lot: string): LotIndex | null => {
+    if (!indexes.has(lot)) {
+      const path = pathOf(lot);
+      indexes.set(lot, existsSync(path) ? indexLot(readFileSync(path)) : new Map());
     }
-    const range = index!.get(sha256);
+    return indexes.get(lot)!;
+  };
+  // Not in the expected shape: parsed whole, for this call only.
+  const slow = (lot: string) => JSON.parse(readFileSync(pathOf(lot), "utf8")) as Record<string, { text?: string }>;
+  const read = ((textLot: string, sha256: string) => {
+    const index = indexOf(textLot);
+    if (index === null) return slow(textLot)[sha256]?.text;
+    const range = index.get(sha256);
     if (!range) return undefined;
     const [start, end] = range;
-    const bytes = Buffer.alloc(end - start);
-    const fd = openSync(path, "r");
+    const buf = Buffer.alloc(end - start);
+    const fd = openSync(pathOf(textLot), "r");
     try {
-      let read = 0;
-      while (read < bytes.length) {
-        const n = readSync(fd, bytes, read, bytes.length - read, start + read);
-        if (n <= 0) break;
-        read += n;
-      }
+      readSync(fd, buf, 0, buf.length, start);
     } finally {
       closeSync(fd);
     }
-    return JSON.parse(`"${bytes.toString("utf8")}"`) as string;
+    return JSON.parse(`"${buf.toString("utf8")}"`) as string;
+  }) as TextReader;
+  read.has = (textLot, sha256) => {
+    const index = indexOf(textLot);
+    return index === null ? typeof slow(textLot)[sha256]?.text === "string" : index.has(sha256);
   };
+  return read;
 }

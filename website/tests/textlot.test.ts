@@ -41,3 +41,15 @@ test("a lot in another shape is parsed whole instead", () => {
   writeFileSync(join(dir, "01.json"), JSON.stringify({ [sha(1)]: { language: "R", text: "x <- 1" } }));
   assert.equal(textReader(dir)("01", sha(1)), "x <- 1");
 });
+
+test("has says which files a lot holds, the expected shape or another", () => {
+  const dir = mkdtempSync(join(tmpdir(), "textlot-"));
+  writeFileSync(join(dir, "1.json"), JSON.stringify(lot()));
+  writeFileSync(join(dir, "2.json"), JSON.stringify({ [sha(50)]: { language: "R", text: "other shape" } }));
+  const read = textReader(dir);
+  assert.ok(read.has("1", sha(1)));
+  assert.ok(!read.has("1", sha(99)));
+  assert.ok(read.has("2", sha(50)));
+  assert.ok(!read.has("3", sha(1)));
+  for (let round = 0; round < 2; round++) TEXTS.forEach((text, i) => assert.equal(read("1", sha(i + 1)), text));
+});

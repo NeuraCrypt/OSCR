@@ -24,6 +24,8 @@ export type LotFileIn = {
   kind: string;
   lines: number | null;
   text: string | null;
+  /** Whether `text` is not null, when that is known without reading it (catalog.ts `lotEntry`). */
+  present?: boolean;
   truncated: boolean;
   note: string;
   source_url: string;
@@ -167,20 +169,39 @@ function sourceRule(files: LotFileIn[]): { prefix: string; same: string } {
   return { prefix: first.source_url.slice(0, first.source_url.length - encodePath(first.path).length), same: "" };
 }
 
+/** Whether OSCR has a file's text: said without reading it when the lot's index can tell
+ *  (`present`), so that a page reads only the text it inlines. */
+export const hasText = (f: Pick<LotFileIn, "text" | "present">): boolean =>
+  typeof f.present === "boolean" ? f.present : f.text !== null;
+
 /** Why a file's text is not here. */
 function whyOf(published: boolean, f: LotFileIn): Why {
   // A copy withheld at a removal request (catalog.NOTE_WITHHELD), a repository's or one file's.
-  if (f.text === null && /removal request/i.test(f.note)) return "withheld";
+  if (!hasText(f) && /removal request/i.test(f.note)) return "withheld";
   if (!published) return "license";
-  if (f.text !== null) return "";
+  if (hasText(f)) return "";
   return /binary/i.test(f.note) ? "binary" : "missing";
 }
 
 /** The reader's files, from the repositories' lot entries. */
-export function readerFiles(repos: RepoIn[]): { repos: ReaderRepo[]; files: ReaderFile[]; texts: Map<number, string> } {
+/** The texts of a reader's files, by their index, each read only when asked for: a page inlines one. */
+export class Texts {
+  private readonly of = new Map<number, LotFileIn>();
+  add(index: number, f: LotFileIn): void {
+    this.of.set(index, f);
+  }
+  has(index: number): boolean {
+    return this.of.has(index);
+  }
+  get(index: number): string | undefined {
+    return this.of.get(index)?.text ?? undefined;
+  }
+}
+
+export function readerFiles(repos: RepoIn[]): { repos: ReaderRepo[]; files: ReaderFile[]; texts: Texts } {
   const outRepos: ReaderRepo[] = [];
   const files: ReaderFile[] = [];
-  const texts = new Map<number, string>();
+  const texts = new Texts();
   repos.forEach((r, i) => {
     const e = r.entry;
     const list = (e?.files ?? []).filter((f) => f.kind !== "note");
@@ -205,20 +226,22 @@ export function readerFiles(repos: RepoIn[]): { repos: ReaderRepo[]; files: Read
     for (const f of list) {
       const derived = rule.same || (rule.prefix ? rule.prefix + encodePath(f.path) : "");
       const index = files.length;
-      const text = e?.published ? f.text : null;
+      // Its text is read only if the page inlines it (texts.get): here, only whether it is here.
+      const here = !!e?.published && hasText(f);
+      const textOf = () => (here ? f.text : null);
       const why = whyOf(!!e?.published, f);
       const digest = typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256) ? f.sha256 : "";
       // OSCR has a copy iff the file has a text lot; the reader fetches its text from there by sha256.
-      const copy = text !== null && !!digest && !!f.text_lot;
+      const copy = here && !!digest && !!f.text_lot;
       const held = why === "license" && !!digest;               // a legacy "shown from the source" file
       files.push({
         repo: i,
         path: f.path,
         language: f.language,
         kind: f.kind,
-        lines: f.lines ?? (text !== null ? splitLines(text).length : null),
-        bytes: text !== null ? new TextEncoder().encode(text).length : (copy || held) && typeof f.size === "number" ? f.size : null,
-        text: text !== null,
+        lines: f.lines ?? (here ? splitLines(textOf() ?? "").length : null),
+        bytes: (copy || held) && typeof f.size === "number" ? f.size : here ? new TextEncoder().encode(textOf() ?? "").length : null,
+        text: here,
         truncated: !!f.truncated,
         why,
         note: f.note,
@@ -229,7 +252,7 @@ export function readerFiles(repos: RepoIn[]): { repos: ReaderRepo[]; files: Read
         swhid: copy && typeof f.swhid === "string" && CONTENT_SWHID.test(f.swhid) ? f.swhid : "",
         pairs: [],
       });
-      if (text !== null) texts.set(index, text);
+      if (here) texts.add(index, f);
     }
   });
   return { repos: outRepos, files, texts };

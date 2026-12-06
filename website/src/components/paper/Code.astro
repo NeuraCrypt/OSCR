@@ -11,7 +11,7 @@ import {
 } from "../../lib/catalog";
 import { toolOf, toolUrl } from "../../lib/entities";
 import { featureWords, type PaperPage } from "../../lib/paper";
-import { fileHref } from "../../lib/reader";
+import { fileHref, hasText } from "../../lib/reader";
 import { sourceFacts } from "../../lib/source";
 import { SITE_NAME } from "../../config";
 import Statements from "./Statements.astro";
@@ -133,7 +133,7 @@ const kinds = new Set(p?.availability.statements.map((s) => s.kind) ?? []);
                     <a class="code" href={readHere(r.repo, x.path)}><Wrap text={x.path} /></a>, {x.language || "text"}
                     {x.lines ? `, ${plural(x.lines, "line")}` : ""}
                     {matches(r.repo, x.path) > 0 && `, ${plural(matches(r.repo, x.path), "match", "matches")}`}
-                    {x.text === null && (fetchable(x) ? ", shown from its source" : ", to read at its source")}
+                    {!hasText(x) && (fetchable(x) ? ", shown from its source" : ", to read at its source")}
                   </li>
                 ) : (
                   <li>

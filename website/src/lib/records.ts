@@ -7,6 +7,7 @@ import {
   authorOf, authors, authorUrl, categoriesOf, datasetName, datasetOf, datasets, datasetUrl, institutionOf, institutions,
   institutionUrl, journals, journalUrl, rridUrl, toolOf, tools, toolUrl,
 } from "./entities";
+import { hasText } from "./reader.ts";
 import { countryName } from "./format";
 import { licenseLabel, pageOf, PROMINENT, typeLabel } from "./paper";
 import { factsOfRecord, FILES_LISTED, type PaperFacts } from "./removal.ts";
@@ -181,7 +182,7 @@ export function paperRecord(a: Article): PaperRecord {
       const listed = (e?.files ?? []).filter((f) => f.kind !== "note");
       return {
         repo: r.repo, name: shortName(r), url: r.url, license: r.license, state: r.state,
-        copies: !!e?.published && (e?.files ?? []).some((f) => f.text !== null),
+        copies: !!e?.published && (e?.files ?? []).some(hasText),
         // Why the registry keeps no copy of its files: their license, or a removal request.
         held: !e || e.published || !listed.length ? undefined : listed.every((f) => /removal request/i.test(f.note)) ? "withheld" : "license",
         files: paths.slice(0, FILES_LISTED),

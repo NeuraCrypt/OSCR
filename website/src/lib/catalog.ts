@@ -246,6 +246,14 @@ export function lotEntry(d: Repo): LotEntry | undefined {
           enumerable: true,
           configurable: true,
         });
+        // Whether OSCR has its text, said from the lot's index without reading the text (only the
+        // file a page inlines is read: src/lib/reader.ts `hasText`). Not enumerable: not a fact
+        // of the export.
+        Object.defineProperty(f, "present", {
+          get: () => !!(textLot && sha256 && lotHas(textLot, sha256)),
+          enumerable: false,
+          configurable: true,
+        });
       }
     lots.set(d.lot, lot);
   }
@@ -260,6 +268,11 @@ const readText = textReader(process.env.SCRIPT_LOTS_DIR || "public/scripts");
 export function lotText(textLot: string, sha256: string): string | undefined {
   if (!/^\d{1,6}$/.test(textLot)) return undefined;
   return readText(textLot, sha256);
+}
+
+/** Whether a lot holds a file's text, without reading it. */
+export function lotHas(textLot: string, sha256: string): boolean {
+  return /^\d{1,6}$/.test(textLot) && readText.has(textLot, sha256);
 }
 
 /** A paper's code blocks with an identifier (oscr/blocks.py, src/lib/block.ts): one per block, in
