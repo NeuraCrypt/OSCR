@@ -39,6 +39,16 @@ def test_the_space_asked_is_what_the_night_writes_plus_a_margin(tmp_path):
     assert need == preflight.MARGIN + int(10**6 * 0.2) and "export already done" in why
     said = preflight.space(tmp_path, minimum=10**18, why=why)
     assert "GB are needed (export already done" in said
+    # Built on the external disk: none of it on this one; its dead build's leftovers are freed there.
+    heavy = tmp_path / "external"
+    heavy.mkdir()
+    (out / "oscr_public.db").rename(heavy / "oscr_public.db")
+    (out / "oscr_public.db").symlink_to(heavy / "oscr_public.db")
+    need, why = preflight.needed(out, database, site)
+    assert need == max(preflight.MIN_FREE, preflight.MARGIN + int(10**6 * 0.2))
+    assert "public database on the external disk" in why
+    (heavy / "oscr_public.tmp").write_bytes(b"x" * 3000)
+    assert catalog.remove_public_db_leftovers(out) == 3000 and not (heavy / "oscr_public.tmp").exists()
 
 
 def test_the_nightly_frees_the_leftovers_before_its_preflight(tmp_path, monkeypatch, capsys):

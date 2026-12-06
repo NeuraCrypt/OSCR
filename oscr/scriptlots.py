@@ -262,7 +262,8 @@ def link_into(store: Store, folder: Path, names: Iterable[str] | None = None) ->
 
 
 def heavy_folder(website: Path, cfg: dict[str, str] | None = None) -> Path | None:
-    """Where the nightly writes `scripts.jsonl` (7.6 GB on 2026-11-07, rewritten each night):
+    """Where the nightly writes `scripts.jsonl` (7.6 GB on 2026-11-07) and `oscr_public.db` (19 GB on
+    2026-12-03), both rewritten each night:
     `OSCR_HEAVY_DIR` when set, otherwise `data/public` on the external disk when website/public points
     there; None (beside the catalogue) when it does not."""
     chosen = (cfg or {}).get("OSCR_HEAVY_DIR", "").strip()

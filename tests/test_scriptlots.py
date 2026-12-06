@@ -142,6 +142,8 @@ def test_the_export_writes_its_lots_to_the_store_and_frees_the_old_copies(tmp_pa
     catalog.generate(con, out, public=True, lots=store, heavy=heavy)
     assert not (out / "scripts").exists()
     assert (out / "scripts.jsonl").is_symlink() and (heavy / "scripts.jsonl").stat().st_size > 0
+    # The public database too: built on the external disk, linked from the catalogue's folder.
+    assert (out / "oscr_public.db").is_symlink() and (heavy / "oscr_public.db").stat().st_size > 0
     lots = lot_files(store)
     for p in (out / "scriptmeta").glob("*.json"):
         for repo in json.loads(p.read_text()).values():

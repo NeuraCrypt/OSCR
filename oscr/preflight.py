@@ -53,7 +53,10 @@ def needed(out: Path, database: Path = Path("data/oscr.db"), website: Path = WEB
     times it), or, the first time, half of oscr.db; the build rewrites website/dist (0.2 times it for
     what grows); MARGIN on top. A resumption after the export (export=False) builds no database."""
     public = _size(out / "oscr_public.db")
-    if export:
+    if export and (out / "oscr_public.db").is_symlink():
+        # Built on the external disk (catalog._heavy_place): external_space counts it there.
+        db_part, said_db = 0, "public database on the external disk"
+    elif export:
         db_part = int(public * 1.2) if public else _size(database) // 2
         said_db = (f"public database {public / 1e9:.1f} GB x 1.2" if public
                    else f"no public database yet: half of oscr.db ({_size(database) / 1e9:.1f} GB)")
