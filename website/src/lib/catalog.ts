@@ -5,6 +5,7 @@ import { textReader } from "./textlot";
 import raw from "../data/catalog.json";
 import { BLOCK_ID } from "./blockid.ts";
 import { dayInWords } from "./format";
+import { maskAll } from "./emails";
 import { shortName, webUrl } from "./names";
 import type { Row } from "./render.ts";
 import { STATIC_PAPERS, staticSelection } from "./shards.ts";
@@ -296,7 +297,9 @@ export function alignmentOf(a: Article): Alignment | undefined {
   const lot = a.alignment.lot;
   if (!alignmentLots.has(lot)) {
     const path = `src/data/alignments/${lot2(lot)}.json`;
-    alignmentLots.set(lot, existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+    // Masked like the catalogue (maskAll): a pair's symbol is a line of the authors' code, which may
+    // hold an address ("@author: name (address)"), and every page and shard reads its pairs here.
+    alignmentLots.set(lot, existsSync(path) ? maskAll(JSON.parse(readFileSync(path, "utf8"))) : {});
   }
   const found = alignmentLots.get(lot)![a.id];
   return found && { ...found, pairs: [...found.pairs].sort((x, y) => x.pair - y.pair) };
