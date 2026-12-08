@@ -60,10 +60,18 @@ def test_an_outage_makes_it_wait_then_resume(tmp_path, monkeypatch):
     assert any("Outage" in m for m in messages)
 
 
-def test_a_lasting_outage_stops_the_watch_so_that_launchd_restarts_it(tmp_path, monkeypatch):
+def test_a_lasting_network_outage_is_waited_out_an_hour_at_a_time(tmp_path, monkeypatch):
     con = db.open_db(tmp_path / "b.db")
-    Recorder(monkeypatch, outages=100)
-    with pytest.raises(Outage):
+    r = Recorder(monkeypatch, outages=20)
+    harvest.watch(con, Client(offline=True), "neuro", harvest.Options(), iterations=21, report=lambda _: None)
+    assert len(r.naps) == 20 and max(r.naps) == 3600 and r.calls[0] == "news"
+
+
+def test_a_lasting_error_that_is_not_the_network_stops_the_watch_so_that_launchd_restarts_it(tmp_path, monkeypatch):
+    con = db.open_db(tmp_path / "b.db")
+    Recorder(monkeypatch)
+    monkeypatch.setattr(harvest, "run_pass", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("disk I/O error")))
+    with pytest.raises(sqlite3.OperationalError):
         harvest.watch(con, Client(offline=True), "neuro", harvest.Options(), iterations=50, report=lambda _: None)
 
 

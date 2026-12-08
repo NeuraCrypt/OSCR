@@ -678,7 +678,9 @@ def alignment_lots(con: sqlite3.Connection, blocks: dict[tuple[str, int], str] |
         entry["pairs"].append({
             "pair": r["pair"], "paragraph": r["paragraph"], "section": r["section"], "repo": r["repo"],
             "path": r["path"], "start_line": r["start_line"], "end_line": r["end_line"],
-            "symbol": r["symbol"], "score": r["score"], "evidence": json.loads(r["evidence"] or "[]"),
+            # The symbol is a line of the authors' code: its addresses masked like the code's text.
+            "symbol": mask_emails(r["symbol"] or "") if r["symbol"] else r["symbol"], "score": r["score"],
+            "evidence": [mask_emails(e) if isinstance(e, str) else e for e in json.loads(r["evidence"] or "[]")],
             **({"block": blocks[(r["article_id"], r["pair"])]} if blocks and (r["article_id"], r["pair"]) in blocks else {})})
     return lots
 
@@ -1043,7 +1045,11 @@ def _fill_public_db(target: sqlite3.Connection, con: sqlite3.Connection, source:
     target.executemany("INSERT INTO temp._pub_held_map VALUES (?)", [(a,) for a in held.maps])
     held_map = "article_id IN (SELECT article_id FROM temp._pub_held_map)"
     # Development tests (test validations, sandbox DOIs) never leave.
-    copy_once("alignment", [held_map])
+    # A match's symbol (a line of the authors' code) and its evidence terms lose their addresses, as
+    # on the site.
+    copy_once("alignment", [held_map], {
+        "symbol": "CASE WHEN symbol LIKE '%@%' THEN oscr_mask_emails(symbol) ELSE symbol END",
+        "evidence": "CASE WHEN evidence LIKE '%@%' THEN oscr_mask_emails(evidence) ELSE evidence END"})
     # The block identifiers (oscr/blocks.py): those of papers in scope whose map was not withheld; a
     # withdrawn block keeps its row on the Mac only (its page on the site says it was withdrawn).
     copy_once("code_block", [held_map, "article_id IN (SELECT id FROM temp._pub_off)", "status = 'withdrawn'"])

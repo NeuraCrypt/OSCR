@@ -197,3 +197,25 @@ def test_nothing_of_an_off_topic_paper_leaves(con, tmp_path):
     for table in ("repository", "file", "link", "alignment", "alive_check"):
         assert pub.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
     assert status == "code_verified"
+
+
+def test_an_address_in_a_matched_code_line_never_leaves(con, tmp_path):
+    """A match's symbol is a line of the authors' code ("@author: name (address)"): masked in every
+    output, as the code's text is (the deployment stopped on it, 2026-12-07)."""
+    _paper_with(con, tmp_path, "https://github.com/lab/maps", "code",
+                {"state": "alive", "n_files": 1, "n_scripts": 1, "license": "MIT", "redistributable": "yes"})
+    con.execute("INSERT INTO alignment (article_id, pair, paragraph, section, repo, path, start_line, end_line, "
+                "symbol, score, evidence, method, computed_at) VALUES ('doi:10.1/x', 1, 1, 'Methods', "
+                "'github.com/lab/maps', 'run.m', 1, 9, '@author: Ann (ann@lab.example.org)', 0.9, "
+                "'[\"ann@lab.example.org\", \"connectivity\"]', 'lexical-v1', 0)")
+    con.commit()
+    lots = catalog.alignment_lots(con)
+    pair = next(iter(next(iter(lots.values())).values()))["pairs"][0]
+    assert "@lab.example.org" not in json.dumps(pair) and "connectivity" in pair["evidence"]
+    catalog.generate(con, tmp_path / "out", public=True)
+    out = tmp_path / "out"
+    everything = "".join(p.read_text(errors="ignore") for p in out.rglob("*") if p.is_file() and p.suffix != ".db")
+    assert "ann@lab.example.org" not in everything and "@author: Ann" in everything
+    pub = sqlite3.connect(out / "oscr_public.db")
+    symbol, evidence = pub.execute("SELECT symbol, evidence FROM alignment").fetchone()
+    assert "@lab.example.org" not in symbol + evidence and symbol.startswith("@author: Ann")

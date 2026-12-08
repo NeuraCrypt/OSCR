@@ -586,7 +586,8 @@ def watch(con: sqlite3.Connection, client: Client, domain: str, opts: Options, *
       process then does almost nothing.
 
     An outage (network down, Mac waking up, overloaded server) does not stop the watch:
-    it waits, from 2 minutes to 1 hour, and resumes; after two hours of outages it stops
+    it waits, from 2 minutes to 1 hour, and resumes; a network outage is waited out however long
+    it lasts, any other error stops it after two hours
     and launchd starts a fresh one. Nothing is lost when it stops: each paper is written
     in its own transaction, and the cursors say where to resume. After `max_duration_s`
     it hands back control (launchd restarts it): a Python process's memory does not
@@ -637,12 +638,14 @@ def watch(con: sqlite3.Connection, client: Client, domain: str, opts: Options, *
             outages += 1
             # An nginx error page fits on one line once its tags are removed.
             brief = " ".join(re.sub(r"<[^>]*(>|$)", " ", str(e)).split())[:160]
-            if outages > 6:
-                # …unless it lasts two hours (the disk unplugged, a defect): a fresh
-                # process, restarted by launchd, starts clean.
-                report(f"{_now()} ! {outages} outages in a row, stopping: {type(e).__name__}: {brief}")
+            if outages > 6 and not isinstance(e, Outage):
+                # …unless an error that is not the network lasts two hours (the disk unplugged, a
+                # defect): a fresh process, restarted by launchd, starts clean. A network outage
+                # (Europe PMC slow or unreachable, the Mac offline) is waited out, an hour at a time:
+                # stopping for it only made a crash, and a restart, every few hours (2026-12-07).
+                report(f"{_now()} ! {outages} errors in a row, stopping: {type(e).__name__}: {brief}")
                 raise
-            wait = min(3600, 60 * 2 ** outages)
+            wait = min(3600, 60 * 2 ** min(outages, 6))
             report(f"{_now()} ! {type(e).__name__}: {brief}, resuming in {wait // 60:.0f} min")
             time.sleep(wait)
 
