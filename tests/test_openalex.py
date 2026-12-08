@@ -8,6 +8,7 @@ JATS and Europe PMC records below are invented around their authors' names.
 import copy
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 import httpx
@@ -389,7 +390,7 @@ def test_the_pass_resumes_and_asks_again_only_when_due(con, monkeypatch, no_wait
     assert enrich.openalex_pending(con) == []
     status = dict(con.execute("SELECT article_id, status FROM openalex_record").fetchall())
     assert status == {known: "found", unknown: "missing", off: "missing", by_pmid: "missing"}
-    later = T0 + 30 * DAY
+    later = time.time() + 30 * DAY          # the pass records the real time it asked
     assert {a for a, ask in enrich.openalex_pending(con, now=later) if ask} == {unknown, off, by_pmid}
     # --all: every paper asked more than 20 hours ago.
     assert {a for a, _ in enrich.openalex_pending(con, everything=True, now=later)} == {known, unknown, off, by_pmid}

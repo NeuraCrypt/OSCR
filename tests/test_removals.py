@@ -6,6 +6,7 @@ validated by an author with its DOI; paper 2's code has no license (listed, neve
 import json
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -92,7 +93,8 @@ def test_the_owners_list_says_who_asks_what_and_why(w):
 
 
 def test_the_command_line_lists_and_accepts_a_scope(w, tmp_path, monkeypatch, capsys):
-    rid = ask(w, scope="repository", scope_repo=EEG)
+    # The command line runs at the real time: a request from the fixture's day would be closed by now.
+    rid = ask(w, scope="repository", scope_repo=EEG, created_at=time.time())
     monkeypatch.setattr(community, "open_d1", lambda target, **kw: w.d1)
     monkeypatch.setattr(jobs, "MacHarvester", lambda client, opts: w.harvester)
     monkeypatch.setattr(cli, "settings", lambda: {})

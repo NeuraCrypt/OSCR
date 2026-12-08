@@ -630,7 +630,7 @@ def watch(con: sqlite3.Connection, client: Client, domain: str, opts: Options, *
                 month = db.cursor(con, f"backfill:{domain}", "")
                 report(f"{_now()} stock (resuming at {month}): {t}")
             outages = 0
-        except Exception as e:  # an outage must not kill the watch…
+        except Exception as e:  # an outage must not kill the watch...
             try:
                 con.rollback()
             except sqlite3.Error:
@@ -639,7 +639,7 @@ def watch(con: sqlite3.Connection, client: Client, domain: str, opts: Options, *
             # An nginx error page fits on one line once its tags are removed.
             brief = " ".join(re.sub(r"<[^>]*(>|$)", " ", str(e)).split())[:160]
             if outages > 6 and not isinstance(e, Outage):
-                # …unless an error that is not the network lasts two hours (the disk unplugged, a
+                # ...unless an error that is not the network lasts two hours (the disk unplugged, a
                 # defect): a fresh process, restarted by launchd, starts clean. A network outage
                 # (Europe PMC slow or unreachable, the Mac offline) is waited out, an hour at a time:
                 # stopping for it only made a crash, and a restart, every few hours (2026-12-07).

@@ -67,9 +67,9 @@ def test_the_four_databases_or_nothing(tmp_path):
     config.write_text(original.replace(local_forge.group(0), "\n"))
     with pytest.raises(AssertionError):
         bind_d1.bind(config, bind_d1.ids_from_listing(LISTING))
-    # The production block of FORGE is the setup script's to write: not in the repository's file yet.
+    # The production block of FORGE is the setup script's to write; once written, it names oscr_forge.
     parsed = tomllib.loads(original)
-    assert "FORGE" not in {d["binding"] for d in parsed.get("d1_databases", [])}
+    assert all(d["database_name"] == "oscr_forge" for d in parsed.get("d1_databases", []) if d["binding"] == "FORGE")
     assert {d["binding"] for d in parsed["env"]["local"]["d1_databases"]} == {"CATALOG", "SEARCH", "COMMUNITY", "FORGE"}
     assert "FORGE_OPEN" not in original.replace("Its switch FORGE_OPEN is never set here", "")
 

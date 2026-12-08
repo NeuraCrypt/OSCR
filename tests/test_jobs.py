@@ -6,6 +6,7 @@ Zenodo is a fake InvenioRDM; the harvester is a fake that never touches the netw
 import json
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -445,10 +446,10 @@ def test_the_page_carries_the_maps_digest(w, tmp_path):
 # ---------------------------------------------------------------------------------------
 # Claims and removal requests.
 
-def _claim(w, user="u_ben", kind="author", paper=P2, repo=""):
+def _claim(w, user="u_ben", kind="author", paper=P2, repo="", at=T):
     evidence = {"statement": "I am the second author.", "link": "https://lab.example/ben", "github": "ben-example"}
     return w.request("claims", "claim", {"user_id": user, "kind": kind, "paper_id": paper, "repo": repo,
-                                         "evidence": json.dumps(evidence), "status": "pending", "created_at": T})
+                                         "evidence": json.dumps(evidence), "status": "pending", "created_at": at})
 
 
 def test_a_claim_waits_for_the_owner_who_grants_the_role(w):
@@ -544,7 +545,7 @@ def test_d1_through_wrangler_and_the_rest_api(tmp_path, monkeypatch):
 def test_the_command_line_polls_lists_and_decides(tmp_path, monkeypatch, capsys):
     world = World(tmp_path / "w")
     world.user("u_ben", "Ben Example", github="ben-example")
-    cid = _claim(world)
+    cid = _claim(world, at=time.time())        # the command line runs at the real time
     monkeypatch.setattr(community, "open_d1", lambda target, **kw: world.d1)
     monkeypatch.setattr(jobs, "MacHarvester", lambda client, opts: world.harvester)
     monkeypatch.setattr(cli, "settings", lambda: {})
