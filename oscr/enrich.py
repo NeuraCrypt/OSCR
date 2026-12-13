@@ -241,6 +241,9 @@ def _retraction_notices(doi: str) -> list[dict[str, str]]:
 
 def _classify(con: sqlite3.Connection, article_id: str, a: sqlite3.Row, rec: dict[str, Any], now: float) -> dict:
     from . import classify
+    arxiv = con.execute("SELECT categories FROM arxiv_record WHERE article_id = ?", (article_id,)).fetchone()
+    if arxiv is not None:
+        return _classify_arxiv(con, article_id, json.loads(arxiv[0] or "[]"), now)
     result = classify.classify({
         "title": a["title"], "abstract": rec.get("abstract", ""), "keywords": rec.get("keywords", []),
         "mesh": [m.get("term", "") for m in rec.get("mesh", [])], "journal": a["journal"],
@@ -257,6 +260,24 @@ def _classify(con: sqlite3.Connection, article_id: str, a: sqlite3.Row, rec: dic
     owner = con.execute("SELECT value FROM paper_category WHERE article_id = ? AND facet = 'on_topic' "
                         "AND method = 'owner'", (article_id,)).fetchone()
     on_topic = owner[0] if owner else ("yes" if classify.is_publishable(result) else "no")
+    con.execute("UPDATE article SET on_topic = ?, classified_at = ? WHERE id = ?", (on_topic, now, article_id))
+    return result
+
+
+def _classify_arxiv(con: sqlite3.Connection, article_id: str, categories: list[str], now: float) -> dict:
+    """A paper read from arXiv is classified by its own categories (oscr/aipaper.py): the neuroscience
+    rules would count a network's "neurons" as off-topic. The owner's label still wins."""
+    from . import aipaper
+    result = aipaper.classify(categories)
+    con.execute("DELETE FROM paper_category WHERE article_id = ? AND method = 'rule'", (article_id,))
+    for facet, c in result.items():
+        for v in c["values"]:
+            con.execute("INSERT OR REPLACE INTO paper_category (article_id, facet, value, confidence, method, "
+                        "reasons, ambiguous) VALUES (?,?,?,?, 'rule', ?, 0)",
+                        (article_id, facet, v["value"], v["confidence"], json.dumps(v["reasons"], ensure_ascii=False)))
+    owner = con.execute("SELECT value FROM paper_category WHERE article_id = ? AND facet = 'on_topic' "
+                        "AND method = 'owner'", (article_id,)).fetchone()
+    on_topic = owner[0] if owner else result["on_topic"]["values"][0]["value"]
     con.execute("UPDATE article SET on_topic = ?, classified_at = ? WHERE id = ?", (on_topic, now, article_id))
     return result
 

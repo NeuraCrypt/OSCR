@@ -57,6 +57,9 @@ INTERVALS: dict[str, float] = {
     # request every three seconds", one connection at a time, for ALL its hosts together
     # (https://info.arxiv.org/help/api/tou.html). The hosts share one clock: HOST_GROUPS.
     "arxiv": 3.0,
+    # DBLP (oscr/aipaper.py): no published limit, but it answers 429 to a burst; one search every two
+    # seconds, cached a month, is gentle.
+    "dblp.org": 2.0,
 }
 DEFAULT_INTERVAL: float = 1.0
 

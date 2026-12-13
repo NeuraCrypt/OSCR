@@ -276,9 +276,17 @@ def researchers_hint(argv: list[str], harvester: set[str]) -> None:
 
 
 def _arxiv(con, client: Client, opts, a) -> None:
-    """`oscr arxiv pass|read|sets` (oscr/arxivharvest.py). The e-prints are kept beside the cache."""
-    from . import arxivharvest
+    """`oscr arxiv pass|read|sets|venues` (oscr/arxivharvest.py, oscr/aipaper.py). The e-prints are kept
+    beside the cache."""
+    from . import aipaper, arxivharvest
     sources = Path(opts.cache) / "arxiv-src"
+    # The classification reads the harvested categories from the environment (aipaper.classify).
+    os.environ["OSCR_ARXIV_CATEGORIES"] = a.categories
+    if a.action == "venues":
+        deadline = time.time() + a.hours * 3600 if a.hours else None
+        aipaper.venues_pass(con, client, limit=a.max or 500, deadline=deadline,
+                            report=lambda m: print(m, flush=True))
+        return
     if a.action == "sets":
         for spec, name in arxiv.list_sets(client):
             if spec.split(":")[0] in ("cs", "stat", "eess"):
@@ -348,9 +356,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--back-to", type=int, default=2000, help="the oldest year to walk back to")
 
     ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
-    ax.add_argument("action", choices=["pass", "read", "sets"],
+    ax.add_argument("action", choices=["pass", "read", "sets", "venues"],
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
-                         "sets: arXiv's set names, to check the categories")
+                         "sets: arXiv's set names, to check the categories; venues: where the papers "
+                         "were published, from Crossref and DBLP (--max papers, 500 by default)")
     ax.add_argument("ids", nargs="*", help="arXiv ids, for read (2501.01234)")
     ax.add_argument("--categories", default=cfg.get("OSCR_ARXIV_CATEGORIES", ",".join(arxiv.WAVE_1)),
                     help="comma-separated arXiv categories (default: the first wave, the core of AI)")

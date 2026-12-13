@@ -14,7 +14,8 @@ def tools_of(*files):
 
 def test_the_vocabulary_loads_and_has_no_conflict():
     tools = rf.vocabulary()
-    assert 150 <= len(tools) <= 250
+    # 233 for neuroscience and science, then 51 for AI (2026-12-13, oscr/aipaper.py, phase 2).
+    assert 150 <= len(tools) <= 350
     assert rf.check_vocabulary(tools) == []
     keys = {"id", "name", "kind", "languages", "python", "r", "matlab", "julia", "shell",
             "homepage", "rrid"}

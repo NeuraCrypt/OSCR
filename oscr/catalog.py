@@ -908,7 +908,10 @@ PUBLIC_DB_DROPPED = frozenset({"epmc_record", "openalex_record", "version", "lin
                                "text_archive",
                                # arXiv's raw metadata (oscr/sources/arxiv.py): its abstract is shown only under an
                                # open license (D1), decided per paper when arXiv papers are published (plan phase 8).
-                               "arxiv_record"})
+                               "arxiv_record",
+                               # Where an arXiv paper was published (oscr/aipaper.py): shown once the AI papers
+                               # join the site (plan phase 8), not before.
+                               "ai_venue"})
 
 
 def remove_public_db_leftovers(folder: Path) -> int:

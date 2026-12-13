@@ -122,6 +122,7 @@ def _reference_public_db(con: sqlite3.Connection, path: Path, report=lambda m: N
     # Where the Mac archived the scripts' texts (oscr/textarchive.py, 2026-12-04): nothing archived here.
     target.execute("DROP TABLE IF EXISTS text_archive")
     target.execute("DROP TABLE IF EXISTS arxiv_record")
+    target.execute("DROP TABLE IF EXISTS ai_venue")
     step("email masking")
     last = 0
     while batch := target.execute("SELECT rowid, text FROM file WHERE rowid > ? AND text LIKE '%@%' ORDER BY rowid LIMIT ?",

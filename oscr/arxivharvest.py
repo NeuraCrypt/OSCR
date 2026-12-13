@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import db, harvest
+from . import aipaper, db, harvest
 from .net import Client, Outage
 from .sources import arxiv
 
@@ -43,6 +43,9 @@ def scan(con, client: Client, art: arxiv.ArxivArticle, opts: harvest.Options, *,
     xml, via = arxiv.fulltext(client, art, sources=sources)
     db.save_article(con, art.as_dict())
     arxiv.save_record(con, art, via)
+    # Where it was published, from what the authors wrote (no request; Crossref and DBLP later,
+    # `oscr arxiv venues`).
+    aipaper.from_record(con, art.id)
     con.commit()
     if xml is None:
         # No web page and no readable source: the metadata (DataCite, Crossref, GitHub, Hugging

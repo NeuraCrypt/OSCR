@@ -8,7 +8,7 @@ day: the first wave of categories (cs.LG, cs.AI, cs.CL, cs.CV, cs.NE, stat.ML), 
 then 2025 then older years, the same GitHub token under a shared quota, arXiv's DOI as a paper's
 main name, nothing published on the site before phase 8.
 
-## Phase 1: reading arXiv (this commit)
+## Phase 1: reading arXiv
 
 Only the harvest's first step is new. A paper read from arXiv is written as JATS, the format Europe
 PMC gives, so judging the links, verifying the repositories, concluding, the Code and Paper matches
@@ -38,6 +38,32 @@ papers' text kept for research and never served, no claim that arXiv endorses th
   pages answer at `arxiv.org/html/` for a programme (arXiv asks programmes to use
   `export.arxiv.org` for its interfaces).
 
+## Phase 2: the record of an AI paper
+
+`oscr/aipaper.py`, migration `0014_ai_venue.sql`, tests `tests/test_aipaper.py`.
+
+- **Its areas.** A paper read from arXiv is classified by arXiv's own categories, with their
+  official names (`aipaper.AREAS`). The neuroscience rules of `oscr/classify.py` are not used for
+  it, since they count the "neurons" of a network as off-topic. The paper is on topic when one of
+  its categories is harvested (`OSCR_ARXIV_CATEGORIES`, the first wave by default). Every category
+  becomes a `paper_category` row of the facet `arxiv_area`. The owner's own label still wins.
+- **Where it was published** (`ai_venue`, one row per paper). The first answer wins, in this order:
+  the journal reference the authors gave arXiv; the published DOI they gave, read on Crossref;
+  DBLP, by the exact title and the first author's family name (DBLP's own arXiv copies, "CoRR", are
+  skipped); the authors' comments ("Accepted at NeurIPS 2025"). The comments alone give
+  `accepted`, `workshop` or `submitted`, never `published`. `submitted` ("under review") is kept
+  but never shown as the paper's venue. About 50 venues are known by name (`aipaper.VENUES`).
+- **When the network is asked.** The authors' words are read with the paper, with no request.
+  Crossref and DBLP are asked by their own pass, `oscr arxiv venues`, at most once every 30 days a
+  paper until a publication is found, the oldest papers first (the likeliest to be published).
+  DBLP is asked at most once every 2 seconds and cached a month.
+- **The AI tools in the code.** 51 tools were added to `oscr/vocabulary/tools.json` (Hugging Face
+  libraries, vLLM, DeepSpeed, FlashAttention, JAX's Flax and Optax, timm, Detectron2, Ultralytics,
+  LangChain, Weights & Biases, Hydra, Gymnasium, Ray, Faiss, the LM evaluation harness, and
+  others). The repositories of the neuroscience papers are read with the same list, so they gain
+  these tools too.
+- `ai_venue` stays out of the public database until the AI papers join the site (plan phase 8).
+
 ## Trying it on the Mac (without touching the neuroscience database)
 
 ```sh
@@ -53,3 +79,5 @@ mkdir -p /Volumes/Expansion/OSCR-heavy/cs
 
 `arxiv pass --max 20 --categories cs.LG` reads twenty papers of one category. The GitHub pace is
 still the first harvester's (0.8 s): the shared quota ledger is phase 3, so a long pass waits for it.
+
+`arxiv venues --max 50` asks Crossref and DBLP about fifty papers.
