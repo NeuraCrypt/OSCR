@@ -189,6 +189,15 @@ class Cache:
         r = self.read(key, None)
         return r if r is not None and r.headers.get("etag") else None
 
+    def delete(self, key: str) -> None:
+        """Forget a kept answer (a page whose useful part was kept in another form)."""
+        p = self._path(key)
+        for f in (p, p.with_suffix(".meta")):
+            try:
+                f.unlink()
+            except FileNotFoundError:
+                pass
+
     def write(self, key: str, r: Response) -> None:
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)

@@ -223,7 +223,8 @@ def test_a_pass_reads_the_page_or_the_source_and_never_twice(tmp_path):
     assert repos.get("github.com/alice/deepthing") == "code"
     # The withdrawn paper is not read; the e-print is kept on disk; the JATS answers the text door.
     assert "2512.00002" not in "".join(u for u in client.asked if "html" in u or "e-print" in u)
-    assert (tmp_path / "src" / "2512.00001v1").exists()
+    # The e-print and the web page are forgotten once read; the JATS is kept.
+    assert not (tmp_path / "src" / "2512.00001v1").exists()
     assert "Deep Things" in texts.fetch(client, "arxiv:2501.01234")
     # A second pass asks the list again, and reads no paper whose version was read.
     client.asked.clear()
@@ -241,6 +242,9 @@ def test_a_paper_with_no_readable_text_goes_on_with_its_metadata(tmp_path):
     assert status
     assert con.execute("SELECT read_via FROM arxiv_record").fetchone()[0] == "none"
     assert con.execute("SELECT has_fulltext FROM article").fetchone()[0] == 0
+    # Read again: "nothing readable" is kept too, arXiv is not asked twice.
+    client.asked.clear()
+    assert arxiv.fulltext(client, art) == (None, "none") and client.asked == []
 
 
 def test_the_public_database_never_holds_arxivs_raw_record():
@@ -268,7 +272,12 @@ def test_the_texts_are_read_ahead_in_order_and_each_page_once(tmp_path):
     pages = [u for u in client.asked if "/html/" in u or "e-print" in u]
     assert not any("2512.00002" in u for u in pages)
     assert len(pages) == len(set(pages)) and any("2501.01234v2" in u for u in pages)
-    assert (tmp_path / "src" / "2512.00001v1").exists()
+    # The scan then finds the text kept by version, and asks arXiv nothing.
+    client.asked.clear()
+    assert arxiv.fulltext(client, papers[0], sources=tmp_path / "src")[1] == "html"
+    assert arxiv.fulltext(client, papers[1], sources=tmp_path / "src")[1] == "latex"
+    assert client.asked == []
+    assert not (tmp_path / "src" / "2512.00001v1").exists()
 
 
 # ── the daily window (phase 4) ───────────────────────────────────────────

@@ -314,11 +314,20 @@ def _jats_key(arxiv_id: str) -> str:
 def fulltext(client: Client, art: ArxivArticle, *, sources: Path | None = None) -> tuple[str | None, str]:
     """The JATS of the paper's latest version, and how it was read: "html", "latex" or "none".
 
-    The web page is cached forever by its versioned address (a version never changes); the
-    e-print, a binary archive, is kept in `sources` (`<cache>/arxiv-src/`) when given. The JATS is
-    kept too (`oscr-jats:arxiv:<id>` in the cache), for the matches and the enrichment that read
-    the text again later (`cached_jats`)."""
+    Only the JATS is kept (in the cache, `oscr-jats:arxiv:<id>`, for the matches and the enrichment
+    that read the text again later, `cached_jats`, and by version with how it was read): arXiv's web
+    page and e-print are forgotten once read (the first trial measured about 1 MB a paper for them,
+    2026-12-12). A version read before is answered from the cache, so the read-ahead thread and the
+    scan never ask arXiv twice. `sources` (`<cache>/arxiv-src/`) holds an e-print only while it is read."""
     versioned = f"{art.arxiv_id}v{art.version}"
+    if client.cache is not None:
+        seen = client.cache.read(_via_key(versioned), None)
+        if seen is not None and seen.text in ("html", "latex", "none"):
+            if seen.text == "none":
+                return None, "none"
+            kept = client.cache.read(_jats_key(versioned), None)
+            if kept is not None and kept.text:
+                return kept.text, seen.text
     front = art.front()
     best: tuple[str | None, int, str] = (None, 0, "none")
     r = client.get(HTML + versioned, ttl_s=float("inf"))
@@ -335,11 +344,21 @@ def fulltext(client: Client, art: ArxivArticle, *, sources: Path | None = None) 
                 best = (xml, n, "latex")
     xml, n, via = best
     if not n:
-        return None, "none"
-    if client.cache is not None and xml:
+        xml, via = None, "none"
+    if client.cache is not None:
         from ..net import Response
-        client.cache.write(_jats_key(art.arxiv_id), Response(url=_jats_key(art.arxiv_id), status=200, text=xml))
+        if xml:
+            for key in (_jats_key(art.arxiv_id), _jats_key(versioned)):
+                client.cache.write(key, Response(url=key, status=200, text=xml))
+        client.cache.write(_via_key(versioned), Response(url=_via_key(versioned), status=200, text=via))
+        client.cache.delete(HTML + versioned)
+    if sources is not None:
+        (sources / versioned.replace("/", "_")).unlink(missing_ok=True)
     return xml, via
+
+
+def _via_key(versioned: str) -> str:
+    return f"oscr-via:arxiv:{versioned}"
 
 
 def _eprint(client: Client, versioned: str, sources: Path | None) -> bytes | None:
