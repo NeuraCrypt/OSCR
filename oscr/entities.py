@@ -78,6 +78,14 @@ _EMAIL = re.compile(
 _AT = re.compile(r"[\w.+-]*\w[@＠]\w[\w.-]*")
 _PHONE = re.compile(r"\b(?:tel(?:ephone)?|phone|fax|mobile)\.?\s*(?:no\.?|number)?\s*[:：]?\s*\+?\d[\d\s().\-/]{5,}\d",
                     re.IGNORECASE)
+#: The same three patterns reduced to what any of their matches holds: one character of the local
+#: part before the at sign (a longer local part ends with one), and `\w@\w` for `_AT`. A text has a
+#: match of `_EMAIL`, `_AT` or `_PHONE` exactly when it has one of these; they fail at once where
+#: there is no at sign, where `_EMAIL` tried every run of word characters as a local part (7 minutes
+#: of the export's 13 for the papers' pages, 2026-12-13).
+_ANY_CONTACT = re.compile(
+    r"[\w.!#$%&'*+/=?^`{|}~-]\s*(?:@|＠|[\[({]\s*at\s*[\])}])\s*[\w-]+(?:\s*(?:\.|[\[({]\s*dot\s*[\])}])\s*[\w-]+)+"
+    r"|\w[@＠]\w|" + _PHONE.pattern, re.IGNORECASE)
 #: What introduced a contact detail, once the detail is gone.
 _LABEL = re.compile(r"\b(?:electronic\s+address(?:es)?|e-?\s?mails?(?:\s+address(?:es)?)?|contact|"
                     r"correspondence(?:\s+to)?)\s*[:：]?(?=\s*(?:[,;.)\]}>]|$))", re.IGNORECASE)
@@ -87,7 +95,7 @@ def strip_contacts(text: str) -> str:
     """The text without any email address or telephone number: "Dept of X, Univ Y.
     Electronic address: a.b@y.org" → "Dept of X, Univ Y". A text without any is returned
     unchanged."""
-    if not text:
+    if not text or not _ANY_CONTACT.search(text):
         return text
     out = _PHONE.sub(" ", _AT.sub(" ", _EMAIL.sub(" ", text)))
     if out == text:
@@ -100,7 +108,7 @@ def strip_contacts(text: str) -> str:
 
 
 def has_contact(text: str) -> bool:
-    return bool(_EMAIL.search(text) or _AT.search(text) or _PHONE.search(text))
+    return bool(_ANY_CONTACT.search(text))
 
 
 def scrub(value: Any) -> Any:
