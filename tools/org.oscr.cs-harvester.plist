@@ -5,7 +5,8 @@
   08:00 to 14:00 (the Mac's time, Chicago): the owner's window (2026-12-13), so the external disk is
   not worked around the clock. It waits while the nightly publication runs, and stops by itself at
   14:00 (OSCR_CS_UNTIL in the settings).
-  Template: the installer's cs option replaces @ROOT@, @LOGS@ and @CS@.
+  Template: the installer's cs option replaces @ROOT@, @LOGS@, @CS@ and @MAIN@ (the main checkout,
+  whose nightly lock it watches: it may run from a worktree of its own, ~/OSCR-cs).
 
   Its own database, cache and clones live on the external disk (@CS@, /Volumes/Expansion/OSCR-heavy/cs
   by default, OSCR_CS_HOME); the neuroscience database is never opened by it.
@@ -61,6 +62,8 @@
     <string>/opt/homebrew/bin:/usr/bin:/bin</string>
     <key>PYTHONUNBUFFERED</key>
     <string>1</string>
+    <key>OSCR_NIGHTLY_LOCK</key>
+    <string>@MAIN@/data/state/nightly.lock</string>
   </dict>
   <key>StandardOutPath</key>
   <string>@LOGS@/cs-harvester.log</string>

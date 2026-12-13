@@ -278,8 +278,13 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
     Returns what was done."""
     from . import aipaper
     if locked is None:
+        import os
+
         from . import watchdog
-        locked = watchdog.locked
+        # Run from a worktree of its own (tools/install_mac.sh --cs), the nightly's lock is the main
+        # checkout's: OSCR_NIGHTLY_LOCK names it.
+        lock = os.environ.get("OSCR_NIGHTLY_LOCK", "")
+        locked = (lambda: watchdog.locked(Path(lock))) if lock else watchdog.locked
     stop_nightly = _lock_watch(locked)
     categories = list(categories)
     done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "backfill_articles": 0,

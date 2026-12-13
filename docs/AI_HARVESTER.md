@@ -110,6 +110,10 @@ tests `tests/test_quota_ledger.py`.
   08:00, at low priority, its database, cache and clones in `/Volumes/Expansion/OSCR-heavy/cs/`
   (`OSCR_CS_HOME`), its log in `~/Library/Logs/oscr/cs-harvester.log`. It is installed apart, only
   when asked: `tools/install_mac.sh --cs` (and `--cs-uninstall`).
+- **From a worktree of its own.** The AI harvester may run from `~/OSCR-cs`, a git worktree at
+  its branch, so the main checkout (`~/OSCR`, the nightly's) is not touched before the merge. It
+  then watches the main checkout's nightly lock, named by `OSCR_NIGHTLY_LOCK` (the installer writes
+  it in the task).
 - **Without the external disk**, `oscr arxiv run` does nothing and creates no folder: a folder
   `/Volumes/Expansion/...` made on the internal disk would fill it.
 

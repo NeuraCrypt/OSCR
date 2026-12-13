@@ -367,3 +367,18 @@ def test_the_backfill_walks_back_month_by_month_and_resumes(tmp_path):
 def test_month_arithmetic():
     assert arxivharvest._month_before("2025-01") == "2024-12" and arxivharvest._month_before("2025-03") == "2025-02"
     assert arxivharvest._month_end("2024-02") == "2024-02-29" and arxivharvest._month_end("2025-12") == "2025-12-31"
+
+
+def test_from_a_worktree_the_main_checkouts_nightly_lock_is_watched(tmp_path, monkeypatch):
+    from oscr import watchdog
+    lock = tmp_path / "main" / "data" / "state" / "nightly.lock"
+    held = watchdog.acquire_lock(lock)
+    monkeypatch.setenv("OSCR_NIGHTLY_LOCK", str(lock))
+    client = FakeClient(tmp_path)
+    opts = options(tmp_path)
+    con = db.open_db(opts.db)
+    clock = Clock(at("13:30"))
+    done = arxivharvest.run_window(con, client, ["cs.LG"], opts, until="14:00", report=lambda m: None,
+                                   sleep=clock.sleep, now=clock.now)
+    held.close()
+    assert done["passes"] == 0 and done["waits"] >= 1 and client.asked == []

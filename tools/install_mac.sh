@@ -58,7 +58,10 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
   fi
   mkdir -p $CS $AGENTS $LOGS
   new=$(mktemp)
-  sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" "$HERE/$task.plist" > $new
+  # The main checkout (the first worktree): its nightly lock is the one to wait for.
+  MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+  sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" -e "s|@MAIN@|${MAIN:-$ROOT}|g" \
+    "$HERE/$task.plist" > $new
   plutil -lint -s $new
   mv $new $AGENTS/$task.plist
   chmod 644 $AGENTS/$task.plist
