@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+<responseDate>2026-12-13T02:00:01Z</responseDate>
+<request verb="ListRecords">https://oaipmh.arxiv.org/oai</request>
+<ListRecords>
+<record><header><identifier>oai:arXiv.org:2512.00001</identifier><datestamp>2026-12-11</datestamp><setSpec>cs:cs:LG</setSpec></header>
+<metadata><arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/">
+<id>2512.00001</id>
+<version version="v1"><date>Thu, 11 Dec 2026 09:00:00 GMT</date><size>100kb</size></version>
+<title>A Paper Without a Web Page</title>
+<authors>Carol Lee</authors>
+<categories>cs.CL</categories>
+<license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+<abstract>Only the source.</abstract>
+</arXivRaw></metadata></record>
+<record><header status="deleted"><identifier>oai:arXiv.org:2512.00002</identifier><datestamp>2026-12-11</datestamp></header></record>
+<resumptionToken cursor="1" completeListSize="3"></resumptionToken>
+</ListRecords>
+</OAI-PMH>

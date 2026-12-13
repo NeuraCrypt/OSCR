@@ -317,14 +317,14 @@ def enrich_article(con: sqlite3.Connection, article_id: str, *, xml: str | None 
     `epmc_record`) and its OpenAlex work when one is kept (`openalex_record`: never fetched
     here); classify it; describe its code repositories."""
     from . import biblio
-    from .sources import europepmc, openalex
+    from .sources import openalex, texts
     now = now or time.time()
     a = con.execute("SELECT * FROM article WHERE id = ?", (article_id,)).fetchone()
     if a is None:
         raise KeyError(article_id)
     if xml is None and client is not None and (a["fulltext_id"] or a["pmcid"]):
         try:
-            xml = europepmc.fulltext(client, a["fulltext_id"] or a["pmcid"])
+            xml = texts.fetch(client, a["fulltext_id"] or a["pmcid"])
         except Unavailable:
             xml = None
     if core is None:

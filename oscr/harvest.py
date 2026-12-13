@@ -34,7 +34,7 @@ from typing import Any
 
 from . import db, find, jats, library, links, methods, repos
 from .net import Client, Outage, Unavailable, github_token, openalex_key
-from .sources import europepmc, forges, metadata
+from .sources import europepmc, forges, metadata, texts
 
 
 @dataclass
@@ -107,7 +107,7 @@ def scan_article(con: sqlite3.Connection, client: Client, art: europepmc.EpmcArt
     con.commit()
     if xml is None and art.fulltext_id:
         try:
-            xml = europepmc.fulltext(client, art.fulltext_id)
+            xml = texts.fetch(client, art.fulltext_id)
         except Unavailable as e:
             # Logged, so that `oscr doi` can take the paper up again once the document is fixed.
             db.log_event(con, "fulltext_unavailable", article=art.id, error=str(e))
@@ -389,7 +389,7 @@ def align_article(con: sqlite3.Connection, client: Client, article_id: str, *,
     if xml is None:
         a = con.execute("SELECT fulltext_id, pmcid FROM article WHERE id = ?", (article_id,)).fetchone()
         fulltext_id = (a["fulltext_id"] or a["pmcid"]) if a else ""
-        xml = europepmc.fulltext(client, fulltext_id) if fulltext_id else None
+        xml = texts.fetch(client, fulltext_id) if fulltext_id else None
     if not xml:
         return 0
     return db.save_alignment(con, article_id, align.align(xml, files), align.METHOD)

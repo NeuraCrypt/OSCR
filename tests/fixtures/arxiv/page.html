@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>Deep Things for Tiny Data</title><script>alert("never run")</script></head>
+<body>
+<nav class="ltx_page_navbar"><a href="https://arxiv.org/abs/2501.01234">Back to arXiv</a></nav>
+<div class="ltx_page_main"><div class="ltx_page_content">
+<article class="ltx_document ltx_authors_1line">
+<h1 class="ltx_title ltx_title_document">Deep Things for Tiny Data</h1>
+<div class="ltx_authors">
+<span class="ltx_creator ltx_role_author"><span class="ltx_personname">Alice Smith<br class="ltx_break">MIT<br class="ltx_break"><span class="ltx_text ltx_font_typewriter">alice@example.edu</span></span></span>
+</div>
+<div class="ltx_abstract">
+<h6 class="ltx_title ltx_title_abstract">Abstract</h6>
+<p class="ltx_p" id="id1.id1">We learn deep things from tiny data. Our code is at <a class="ltx_ref ltx_href" href="https://github.com/alice/deepthing">github.com/alice/deepthing</a>.</p>
+</div>
+<section class="ltx_section" id="S1">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">1 </span>Introduction</h2>
+<div class="ltx_para" id="S1.p1">
+<p class="ltx_p">Tiny data is everywhere, as shown in <cite class="ltx_cite ltx_citemacro_cite">[<a class="ltx_ref" href="#bib.bib2" title="">2</a>]</cite> and in Section <a class="ltx_ref" href="#S2">2</a>. We build on PyTorch<span class="ltx_note ltx_role_footnote" id="footnote1"><sup class="ltx_note_mark">1</sup><span class="ltx_note_outer"><span class="ltx_note_content"><sup class="ltx_note_mark">1</sup><span class="ltx_tag ltx_tag_note">1</span>Our code is available at <a class="ltx_ref ltx_url ltx_font_typewriter" href="https://github.com/alice/deepthing">https://github.com/alice/deepthing</a>.</span></span></span> and a loss <math alttext="L=\sum_{i}x_{i}" class="ltx_Math" display="inline"><semantics><mi>L</mi></semantics></math> that we minimise over many steps.</p>
+</div>
+</section>
+<section class="ltx_section" id="S2">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">2 </span>Method</h2>
+<section class="ltx_subsection" id="S2.SS1">
+<h3 class="ltx_title ltx_title_subsection"><span class="ltx_tag ltx_tag_subsection">2.1 </span>Training</h3>
+<div class="ltx_para" id="S2.SS1.p1">
+<p class="ltx_p">We train with the script <span class="ltx_text ltx_font_typewriter">train_tiny.py</span> for 300 epochs with a learning rate of 0.0003 on the TinyBench data set.</p>
+</div>
+<figure class="ltx_figure" id="S2.F1"><img src="x1.png" alt=""><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 1: </span>The training loss of the tiny model over the epochs.</figcaption></figure>
+<figure class="ltx_table" id="S2.T1"><figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_table">Table 1: </span>Results on TinyBench.</figcaption>
+<table class="ltx_tabular"><tr><td>Model</td><td>Accuracy</td></tr><tr><td>Ours</td><td>91.2</td></tr></table></figure>
+</section>
+</section>
+<section class="ltx_section" id="S3">
+<h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">3 </span>Results</h2>
+<div class="ltx_para"><p class="ltx_p">The tiny model wins on every split of the benchmark we tried.</p></div>
+<div class="ltx_para"><ul class="ltx_itemize"><li class="ltx_item"><div class="ltx_para"><p class="ltx_p">It is fast enough for a laptop and needs no graphics card at all.</p></div></li></ul></div>
+</section>
+<section class="ltx_section" id="Sx1">
+<h2 class="ltx_title ltx_title_section">Acknowledgments</h2>
+<div class="ltx_para"><p class="ltx_p">We thank the TinyGrid cluster, <a class="ltx_ref ltx_href" href="https://tinygrid.example.org">tinygrid.example.org</a>.</p></div>
+</section>
+<section class="ltx_bibliography" id="bib">
+<h2 class="ltx_title ltx_title_bibliography">References</h2>
+<ul class="ltx_biblist">
+<li class="ltx_bibitem" id="bib.bib1"><span class="ltx_tag ltx_tag_bibitem">[1]</span><span class="ltx_bibblock">Alice Smith and Bob Jones.</span><span class="ltx_bibblock">TinyKit: a toolkit for tiny data, 2024.</span><span class="ltx_bibblock"><a class="ltx_ref ltx_url" href="https://github.com/alice/tinykit">https://github.com/alice/tinykit</a></span></li>
+<li class="ltx_bibitem" id="bib.bib2"><span class="ltx_tag ltx_tag_bibitem">[2]</span><span class="ltx_bibblock">C. Lee, D. van der Berg, and E. Kim.</span><span class="ltx_bibblock">Big models. In NeurIPS, 2023.</span></li>
+</ul>
+</section>
+</article>
+</div></div>
+<footer class="ltx_page_footer"><a href="https://info.arxiv.org/help/license">License</a></footer>
+</body>
+</html>

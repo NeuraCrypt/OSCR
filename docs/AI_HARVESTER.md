@@ -1,0 +1,55 @@
+# The AI and computer science harvester
+
+A second harvester reads the papers of arXiv's AI and computer science categories, in its own
+database on the external disk, beside the neuroscience harvester (which reads Europe PMC and is
+unchanged). The full plan, in ten phases, was written on 2026-12-13 and accepted by the owner that
+day: the first wave of categories (cs.LG, cs.AI, cs.CL, cs.CV, cs.NE, stat.ML), the database in
+`/Volumes/Expansion/OSCR-heavy/cs/`, a fixed window from 08:00 to 14:00 (Chicago), new papers first
+then 2025 then older years, the same GitHub token under a shared quota, arXiv's DOI as a paper's
+main name, nothing published on the site before phase 8.
+
+## Phase 1: reading arXiv (this commit)
+
+Only the harvest's first step is new. A paper read from arXiv is written as JATS, the format Europe
+PMC gives, so judging the links, verifying the repositories, concluding, the Code and Paper matches
+and the enriched record run unchanged.
+
+| Piece | File | What it does |
+| --- | --- | --- |
+| The list | `oscr/sources/arxiv.py` | arXiv's OAI-PMH, format `arXivRaw`, by category set and datestamp: id, every version with its date, title, authors, categories, comments, journal reference, published DOI, license, abstract. |
+| The web page | `oscr/arxivhtml.py` | arXiv's LaTeXML page of the latest version, read with the standard library (no script runs): sections, paragraphs, footnotes after their paragraph, links, monospace, figures and tables by caption, acknowledgements, references with their authors' family names. |
+| The source | `oscr/latexsrc.py` | The e-print (a gzipped file or tar), when there is no page or it has fewer than 3 paragraphs: the main file with its `\input`s, `\url`, `\href`, `\footnote`, sections, captions, `\bibitem`s or the `.bbl`. Comments, equations and listings are dropped. Nothing is compiled. |
+| The JATS writer | `oscr/jatsbuild.py` | The small JATS both readers write. |
+| The text door | `oscr/sources/texts.py` | `arxiv:<id>` reads the JATS kept in the cache; anything else, Europe PMC. Used by the harvest, the matches and the enrichment. |
+| The pass | `oscr/arxivharvest.py` | Per category, from its cursor less one day; a paper whose latest version was read is skipped; a withdrawn one is logged, never read. |
+| The record | migration `0013_arxiv.sql` | `arxiv_record`: version, versions and dates, categories, comments, journal reference, published DOI, license URL, abstract, how the text was read (`html`, `latex`, `none`). Never in the public database (`catalog.PUBLIC_DB_DROPPED`). |
+
+**arXiv's rules** (read 2026-12-12 on info.arxiv.org): one request every three seconds for all of
+arXiv's hosts together (`net.HOST_GROUPS`, one clock), one connection at a time, metadata CC0, the
+papers' text kept for research and never served, no claim that arXiv endorses the registry.
+
+**What phase 1 leaves out, on purpose.**
+
+- No email address is read from arXiv's pages. Collecting the authors' contacts from arXiv would
+  change `/privacy/` in the same commit: it is left for the phase that publishes.
+- The PDF fallback (links of the PDF only) needs a PDF library: left for later.
+- Two names are to check on the Mac before the trial: the set names (`oscr arxiv sets` lists
+  them; `stat:stat:ML` is a guess from arXiv's `group:archive:CATEGORY` rule), and whether the web
+  pages answer at `arxiv.org/html/` for a programme (arXiv asks programmes to use
+  `export.arxiv.org` for its interfaces).
+
+## Trying it on the Mac (without touching the neuroscience database)
+
+```sh
+cd ~/OSCR
+mkdir -p /Volumes/Expansion/OSCR-heavy/cs
+.venv/bin/python -m oscr --db /Volumes/Expansion/OSCR-heavy/cs/oscr_cs.db \
+  --cache /Volumes/Expansion/OSCR-heavy/cs/cache --clones /Volumes/Expansion/OSCR-heavy/cs/clones \
+  --no-records arxiv sets
+.venv/bin/python -m oscr --db /Volumes/Expansion/OSCR-heavy/cs/oscr_cs.db \
+  --cache /Volumes/Expansion/OSCR-heavy/cs/cache --clones /Volumes/Expansion/OSCR-heavy/cs/clones \
+  --no-records arxiv read 2501.01234
+```
+
+`arxiv pass --max 20 --categories cs.LG` reads twenty papers of one category. The GitHub pace is
+still the first harvester's (0.8 s): the shared quota ledger is phase 3, so a long pass waits for it.

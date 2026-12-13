@@ -53,8 +53,19 @@ INTERVALS: dict[str, float] = {
     "api.osv.dev": 0.5,
     # OpenAlex allows 100 requests a second with a key; a few a second is plenty.
     "api.openalex.org": 0.25,
+    # arXiv (the AI and computer science harvester, oscr/sources/arxiv.py): "no more than one
+    # request every three seconds", one connection at a time, for ALL its hosts together
+    # (https://info.arxiv.org/help/api/tou.html). The hosts share one clock: HOST_GROUPS.
+    "arxiv": 3.0,
 }
 DEFAULT_INTERVAL: float = 1.0
+
+#: Hosts that share one clock: a service whose rule counts every host it runs together.
+HOST_GROUPS: dict[str, str] = {
+    "arxiv.org": "arxiv",
+    "export.arxiv.org": "arxiv",
+    "oaipmh.arxiv.org": "arxiv",
+}
 
 #: The statuses worth another attempt: too many requests, and transient server
 #: failures. A 404 is an answer, not an outage.
@@ -200,6 +211,7 @@ class Client:
 
     def _wait(self, host: str, url: str = "") -> None:
         with self._lock:
+            host = HOST_GROUPS.get(host, host)
             gap = INTERVALS.get(host, DEFAULT_INTERVAL)
             if host == "api.github.com" and "/search/" in url:
                 # GitHub search has its own quota: 10/min without a token, 30 with one.

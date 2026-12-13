@@ -51,7 +51,7 @@ from pathlib import Path
 
 from . import catalog, db, harvest
 from .net import Cache, Client, github_token
-from .sources import europepmc
+from .sources import arxiv, europepmc
 
 SETTINGS = Path.home() / ".config" / "oscr" / "settings"
 
@@ -275,6 +275,29 @@ def researchers_hint(argv: list[str], harvester: set[str]) -> None:
               file=sys.stderr)
 
 
+def _arxiv(con, client: Client, opts, a) -> None:
+    """`oscr arxiv pass|read|sets` (oscr/arxivharvest.py). The e-prints are kept beside the cache."""
+    from . import arxivharvest
+    sources = Path(opts.cache) / "arxiv-src"
+    if a.action == "sets":
+        for spec, name in arxiv.list_sets(client):
+            if spec.split(":")[0] in ("cs", "stat", "eess"):
+                print(f"{spec}\t{name}")
+        return
+    if a.action == "read":
+        for i in a.ids:
+            art = arxiv.get_record(client, i.removeprefix("arXiv:"))
+            if art is None:
+                print(f"{i}: unknown to arXiv")
+                continue
+            print(f"{i} → {arxivharvest.scan(con, client, art, opts, sources=sources)}")
+        return
+    deadline = time.time() + a.hours * 3600 if a.hours else None
+    cats = [c.strip() for c in a.categories.split(",") if c.strip()]
+    print(arxivharvest.run_pass(con, client, cats, opts, initial_days=a.days, maximum=a.max,
+                                deadline=deadline, sources=sources, report=lambda m: print(m, flush=True)))
+
+
 def main(argv: list[str] | None = None) -> int:
     cfg = settings()
     p = argparse.ArgumentParser(prog="oscr", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -323,6 +346,17 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--domain", default="neuro")
     b.add_argument("--hours", type=float, default=1.0, help="time budget of this pass")
     b.add_argument("--back-to", type=int, default=2000, help="the oldest year to walk back to")
+
+    ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
+    ax.add_argument("action", choices=["pass", "read", "sets"],
+                    help="pass: new versions since each category's cursor; read: papers by arXiv id; "
+                         "sets: arXiv's set names, to check the categories")
+    ax.add_argument("ids", nargs="*", help="arXiv ids, for read (2501.01234)")
+    ax.add_argument("--categories", default=cfg.get("OSCR_ARXIV_CATEGORIES", ",".join(arxiv.WAVE_1)),
+                    help="comma-separated arXiv categories (default: the first wave, the core of AI)")
+    ax.add_argument("--days", type=int, default=7, help="first pass: how many days back")
+    ax.add_argument("--max", type=int, default=None, help="at most this many papers per category")
+    ax.add_argument("--hours", type=float, default=0, help="stop after this many hours (0: no limit)")
 
     d = sp.add_parser("doi", help="scan papers known by their DOI")
     d.add_argument("dois", nargs="*")
@@ -637,6 +671,8 @@ def main(argv: list[str] | None = None) -> int:
             t = harvest.scan_query(con, client, q, opts, maximum=a.max, already="rescan" if a.rescan else "skip")
             db.log_event(con, "scan", domain=a.domain, since=a.since, until=a.until, articles=t.articles, total=total)
             print(t)
+        elif a.command == "arxiv":
+            _arxiv(con, client, opts, a)
         elif a.command == "doi":
             dois = list(a.dois)
             if a.file:

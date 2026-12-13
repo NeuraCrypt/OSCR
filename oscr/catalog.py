@@ -905,7 +905,10 @@ MASK_BATCH = 2000
 #: who corrected a record, the authors' contacts and who asked not to be kept).
 PUBLIC_DB_DROPPED = frozenset({"epmc_record", "openalex_record", "version", "link_edit", "contact", "contact_suppressed",
                                # Where this Mac archived the scripts' texts (oscr/textarchive.py): the copy holds the texts.
-                               "text_archive"})
+                               "text_archive",
+                               # arXiv's raw metadata (oscr/sources/arxiv.py): its abstract is shown only under an
+                               # open license (D1), decided per paper when arXiv papers are published (plan phase 8).
+                               "arxiv_record"})
 
 
 def remove_public_db_leftovers(folder: Path) -> int:
