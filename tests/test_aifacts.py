@@ -97,3 +97,43 @@ def test_hugging_face_silent_leaves_the_paper_due(tmp_path):
 def test_the_public_database_waits_for_phase_8():
     from oscr import catalog
     assert "ai_fact" in catalog.PUBLIC_DB_DROPPED
+
+
+README = """# DeepThing
+Pretrained weights are on https://huggingface.co/alice/deepthing.
+
+Download the dataset with `scripts/get_data.sh` before training.
+
+```
+pip install -r requirements.txt
+python train.py --config configs/base.yaml
+```
+"""
+
+
+def test_the_reproducibility_facts_of_a_repository(tmp_path):
+    con = db.open_db(tmp_path / "cs.db")
+    files = ["README.md", "LICENSE", "requirements.txt", "train.py", "configs/base.yaml", "tests/test_model.py"]
+    con.execute("INSERT INTO repository (repo, url, host, kind, state, license, files) VALUES "
+                "('github.com/a/b', 'u', 'github.com', 'forge', 'alive', 'MIT', ?)", (json.dumps(files),))
+    db.save_contents(con, "github.com/a/b", "c", [
+        {"path": "README.md", "kind": "doc", "text": README},
+        {"path": "train.py", "kind": "script", "text": "import torch\ntorch.manual_seed(0)\n"}])
+    r = aifacts.reproducibility(con, "github.com/a/b")
+    assert set(r) == set(aifacts.REPRO_KEYS) and all(r.values()), r
+    # A bare repository: none of them.
+    con.execute("INSERT INTO repository (repo, url, host, kind, state, files) VALUES "
+                "('github.com/a/c', 'u', 'github.com', 'forge', 'alive', '[\"main.py\"]')")
+    db.save_contents(con, "github.com/a/c", "c", [{"path": "main.py", "kind": "script", "text": "print(1)\n"}])
+    assert not any(aifacts.reproducibility(con, "github.com/a/c").values())
+
+
+def test_the_score_is_written_with_the_paper(tmp_path):
+    con = db.open_db(tmp_path / "cs.db")
+    paper(con, "code_verified")
+    code_link(con, "github.com/a/b", created="2025-01-01")
+    con.execute("UPDATE repository SET files = ?, license = 'MIT'", (json.dumps(["LICENSE", "setup.py", "x.py"]),))
+    f = aifacts.compute(con, None, "doi:10.48550/arxiv.1", jats("x"))
+    assert f["repro_score"] == 2 and f["repro"]["environment"] and f["repro"]["license"]
+    row = con.execute("SELECT repro, repro_score FROM ai_fact").fetchone()
+    assert row["repro_score"] == 2 and json.loads(row["repro"])["environment"] is True

@@ -16,6 +16,12 @@ repository (GitHub's `created_at`), and between the first version and the reposi
 A negative number means the repository existed before the paper (it is kept: code written first is
 normal). GitHub is asked once a repository (cached a week, under the shared quota, `net.QuotaLedger`).
 
+**Reproducibility facts.** What a reader needs to run the code again, read from the repository's
+file list and its stored texts (never run, never the archive during the day), eight yes-or-no facts
+in the spirit of the ML reproducibility checklists (NeurIPS, ICML): an environment file, a run command
+in the README, pretrained weights (a weights file or a link to them), instructions to get the data,
+configuration files, a fixed random seed, tests, a license. `repro_score` counts them (0 to 8).
+
 **Hugging Face.** The models and the datasets whose cards name the paper's arXiv id (the tag
 `arxiv:<id>`, which Hugging Face adds when a card cites the paper): their count and the 20 most
 downloaded names. Asked once every `RECHECK_DAYS`, since models appear months after the paper.
@@ -128,15 +134,20 @@ def compute(con: sqlite3.Connection, client: Client | None, article_id: str, xml
             "days_to_code": _days(a["v1"] or "", created) if created else None,
             "last_commit": (repo["commit_date"] or "")[:10] if repo else "",
             "days_to_last_commit": _days(a["v1"] or "", repo["commit_date"] or "") if repo and repo["commit_date"] else None}
+    repro = reproducibility(con, repo["repo"]) if repo and repo["state"] == "alive" else {}
+    fact["repro"] = repro
+    fact["repro_score"] = sum(repro.values()) if repro else None
     con.execute(
         "INSERT INTO ai_fact (article_id, promise, promise_state, v1_date, repo, repo_created, days_to_code, "
-        "last_commit, days_to_last_commit, computed_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(article_id) DO UPDATE "
+        "last_commit, days_to_last_commit, repro, repro_score, computed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(article_id) DO UPDATE "
         "SET promise = excluded.promise, promise_state = excluded.promise_state, v1_date = excluded.v1_date, "
         "repo = excluded.repo, repo_created = excluded.repo_created, days_to_code = excluded.days_to_code, "
         "last_commit = excluded.last_commit, days_to_last_commit = excluded.days_to_last_commit, "
-        "computed_at = excluded.computed_at",
+        "repro = excluded.repro, repro_score = excluded.repro_score, computed_at = excluded.computed_at",
         (article_id, fact["promise"], fact["promise_state"], fact["v1_date"], fact["repo"], fact["repo_created"],
-         fact["days_to_code"], fact["last_commit"], fact["days_to_last_commit"], now))
+         fact["days_to_code"], fact["last_commit"], fact["days_to_last_commit"], json.dumps(fact["repro"]),
+         fact["repro_score"], now))
     return fact
 
 
@@ -191,3 +202,51 @@ def hf_pass(con: sqlite3.Connection, client: Client, *, limit: int = 500, deadli
     report(f"Hugging Face: {counts['asked']} papers asked, {counts['with_models']} with models, "
            f"{counts['with_datasets']} with datasets")
     return counts
+
+# --------------------------------------------------------------------------------------------
+# Reproducibility
+# --------------------------------------------------------------------------------------------
+
+REPRO_KEYS = ("environment", "run_command", "weights", "data_instructions", "configs", "seed", "tests", "license")
+
+_ENV = re.compile(r"(?i)(^|/)(requirements[\w.-]*\.txt|environment[\w.-]*\.ya?ml|pyproject\.toml|setup\.py|setup\.cfg"
+                  r"|Pipfile(\.lock)?|poetry\.lock|uv\.lock|conda[\w.-]*\.ya?ml|Dockerfile|docker-compose\.ya?ml"
+                  r"|\.devcontainer/.*|Singularity|.*\.def|renv\.lock|DESCRIPTION|Project\.toml)$")
+_WEIGHTS_FILE = re.compile(r"(?i)\.(pt|pth|ckpt|safetensors|h5|onnx|pkl|bin|npz)$")
+_WEIGHTS_TEXT = re.compile(r"(?i)\b(pre-?trained|checkpoints?|weights)\b.{0,120}(https?://|huggingface\.co|hf\.co|download)"
+                           r"|huggingface\.co/(?!datasets/|spaces/)[\w.-]+/[\w.-]+")
+_RUN = re.compile(r"(?m)^\s*(?:\$\s*)?(?:python3?|torchrun|accelerate\s+launch|deepspeed|bash|sh|make|julia|Rscript"
+                  r"|matlab|uv\s+run|poetry\s+run|python\s+-m)\s+\S+")
+_DATA = re.compile(r"(?i)\b(download|prepare|preprocess)\w*\b.{0,80}\b(data(sets?)?|corpus|benchmark)\b"
+                   r"|\b(data(sets?)?)\b.{0,40}\b(download|available at|can be (found|obtained))"
+                   r"|huggingface\.co/datasets/")
+_CONFIG = re.compile(r"(?i)(^|/)(configs?|conf|hparams|experiments)/[^/]+\.(ya?ml|json|toml|gin|py)$|\.(ya?ml|gin)$")
+_SEED = re.compile(r"\b(?:manual_seed|set_seed|seed_everything|random\.seed|np\.random\.seed|PRNGKey|set\.seed|rng\(\s*\d)")
+_TESTS = re.compile(r"(?i)(^|/)(tests?|testing)/|(^|/)test_[^/]+\.py$|_test\.py$|(^|/)conftest\.py$")
+_LICENSE = re.compile(r"(?i)(^|/)(licen[cs]e|copying)(\.\w+)?$")
+
+
+def reproducibility(con: sqlite3.Connection, repo: str) -> dict[str, bool]:
+    """The eight facts of one repository (REPRO_KEYS), from its file list and the texts stored now."""
+    r = con.execute("SELECT files, license FROM repository WHERE repo = ?", (repo,)).fetchone()
+    if r is None:
+        return {}
+    try:
+        files = json.loads(r["files"] or "[]")
+    except ValueError:
+        files = []
+    files = [f for f in files if isinstance(f, str)]
+    texts = con.execute("SELECT path, text FROM file WHERE repo = ? AND text IS NOT NULL", (repo,)).fetchall()
+    paths = files or [t["path"] for t in texts]
+    readme = "\n".join(t["text"] for t in texts if re.match(r"(?i)^readme", t["path"].rsplit("/", 1)[-1]))
+    code = [t["text"] for t in texts if not re.match(r"(?i)^(readme|licen|copying)", t["path"].rsplit("/", 1)[-1])]
+    return {
+        "environment": any(_ENV.search(p) for p in paths),
+        "run_command": bool(_RUN.search(readme)),
+        "weights": any(_WEIGHTS_FILE.search(p) for p in paths) or bool(_WEIGHTS_TEXT.search(readme)),
+        "data_instructions": bool(_DATA.search(readme)),
+        "configs": any(_CONFIG.search(p) for p in paths),
+        "seed": any(_SEED.search(t) for t in code),
+        "tests": any(_TESTS.search(p) for p in paths),
+        "license": bool(r["license"]) or any(_LICENSE.search(p) for p in paths),
+    }

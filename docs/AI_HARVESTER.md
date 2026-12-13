@@ -130,8 +130,12 @@ paper in `ai_fact`, out of the public database until phase 8.
 - **Hugging Face.** How many models and datasets cite the paper (their card's tag `arxiv:<id>`),
   with the 20 most downloaded names. Asked once a month a paper, the newest first, after the venues
   in `oscr arxiv run`.
-- Left for the second part: the reproducibility facts (environment files, pinned versions, weights,
-  a run command in the README) and the code lineage (forks and reuse between papers).
+- **Reproducibility facts** (`aifacts.reproducibility`, columns `repro` and `repro_score`): eight
+  yes-or-no facts about the living code repository, from its file list and the texts stored now
+  (never run, never read from the archive during the day): an environment file, a run command in
+  the README, pretrained weights (a weights file or a link to them), instructions to get the data,
+  configuration files, a fixed random seed in the code, tests, a license. The score counts them.
+- Left for later: the code lineage (forks and reuse between papers).
 
 ## Trying it on the Mac (without touching the neuroscience database)
 
