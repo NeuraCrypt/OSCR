@@ -180,7 +180,14 @@ class Cache:
         m = json.loads(meta.read_text())
         if ttl_s is not None and time.time() - m["t"] > ttl_s:
             return None
-        return Response(url=m["url"], status=m["status"], text=p.read_text(), from_cache=True)
+        return Response(url=m["url"], status=m["status"], text=p.read_text(), from_cache=True,
+                        headers={"etag": m["etag"]} if m.get("etag") else {})
+
+    def stale(self, key: str) -> Response | None:
+        """The copy kept, however old, when it has an ETag: asked again with `If-None-Match`, GitHub
+        answers 304 when nothing changed, and a 304 does not count against the hour's quota."""
+        r = self.read(key, None)
+        return r if r is not None and r.headers.get("etag") else None
 
     def write(self, key: str, r: Response) -> None:
         p = self._path(key)
@@ -190,17 +197,86 @@ class Cache:
         tmp = p.with_suffix(".tmp")
         tmp.write_text(r.text)
         tmp.replace(p)
-        p.with_suffix(".meta").write_text(json.dumps(
-            {"url": r.url, "status": r.status, "t": time.time()}))
+        meta = {"url": r.url, "status": r.status, "t": time.time()}
+        if r.headers.get("etag"):
+            meta["etag"] = r.headers["etag"]
+        p.with_suffix(".meta").write_text(json.dumps(meta))
+
+
+class QuotaLedger:
+    """The GitHub quota the two harvesters share (one token, 5,000 requests an hour for both).
+
+    Every answer of GitHub's REST API says what is left of the hour (`x-ratelimit-remaining`) and
+    when it starts again (`x-ratelimit-reset`, Unix seconds), for the token: the two processes read
+    the same counter. The ledger keeps the latest of these two numbers in a small JSON file both
+    processes read and write (at most every `WRITE_EVERY_S`, written whole then renamed, so a reader
+    never sees half a file). A process with a `reserve` stops asking GitHub while what is left is at
+    or under it, until the reset: the AI harvester keeps 3,000 requests of each hour for the
+    neuroscience one (the owner's choice, 2026-12-13). The search API has its own quota
+    (`x-ratelimit-resource: search`) and is not counted here."""
+
+    WRITE_EVERY_S = 5.0
+
+    def __init__(self, path: Path | None, reserve: int = 0) -> None:
+        self.path = path
+        self.reserve = max(0, int(reserve))
+        self.remaining: int | None = None
+        self.reset: float = 0.0
+        self.seen_at: float = 0.0
+        self._written_at = 0.0
+
+    def _read(self) -> None:
+        if self.path is None:
+            return
+        try:
+            d = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return
+        if isinstance(d, dict) and float(d.get("seen_at", 0)) > self.seen_at:
+            self.remaining = int(d.get("remaining", 0))
+            self.reset = float(d.get("reset", 0))
+            self.seen_at = float(d.get("seen_at", 0))
+
+    def note(self, headers: dict[str, str], now: float | None = None) -> None:
+        """What a GitHub answer said of the quota."""
+        if headers.get("x-ratelimit-resource", "core") != "core":
+            return
+        left, reset = headers.get("x-ratelimit-remaining", ""), headers.get("x-ratelimit-reset", "")
+        if not (left.isdigit() and reset.isdigit()):
+            return
+        now = time.time() if now is None else now
+        self.remaining, self.reset, self.seen_at = int(left), float(reset), now
+        if self.path is not None and (now - self._written_at >= self.WRITE_EVERY_S or self.remaining <= self.reserve):
+            self._written_at = now
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}")
+                tmp.write_text(json.dumps({"remaining": self.remaining, "reset": self.reset, "seen_at": now}))
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+
+    def wait_s(self, now: float | None = None) -> float:
+        """How long to wait before asking GitHub: 0 while what is left is above the reserve."""
+        now = time.time() if now is None else now
+        self._read()
+        if not self.reserve or self.remaining is None or self.reset <= now:
+            return 0.0
+        return self.reset - now + 1.0 if self.remaining <= self.reserve else 0.0
 
 
 class Client:
     """The harvester's HTTP client. Synchronous, polite, cached."""
 
     def __init__(self, cache: Cache | None = None, *, timeout_s: float = 30.0,
-                 offline: bool = False) -> None:
+                 offline: bool = False, github_interval: float | None = None,
+                 ledger: QuotaLedger | None = None) -> None:
         self.cache = cache
         self.offline = offline
+        #: The pace of GitHub's REST API for this process: the AI harvester asks every 2.5 s, so the
+        #: neuroscience one keeps most of the token's hour (INTERVALS has the default).
+        self.github_interval = github_interval
+        self.ledger = ledger
         ua = USER_AGENT + (f" mailto:{contact()}" if contact() else "")
         self._http = httpx.Client(timeout=timeout_s, follow_redirects=True,
                                   headers={"User-Agent": ua})
@@ -216,6 +292,8 @@ class Client:
         with self._lock:
             host = HOST_GROUPS.get(host, host)
             gap = INTERVALS.get(host, DEFAULT_INTERVAL)
+            if host == "api.github.com" and self.github_interval is not None:
+                gap = self.github_interval
             if host == "api.github.com" and "/search/" in url:
                 # GitHub search has its own quota: 10/min without a token, 30 with one.
                 gap = 2.1 if github_token() else 6.5
@@ -252,7 +330,21 @@ class Client:
         host = urlsplit(url).hostname or ""
         h = dict(self._headers(host))
         h.update(headers or {})
+        # GitHub's conditional request: the copy past its time is asked again by its ETag.
+        stale = (self.cache.stale(key) if self.cache is not None and ttl_s is not None and method == "GET"
+                 and host == "api.github.com" else None)
+        if stale is not None:
+            h["If-None-Match"] = stale.headers["etag"]
         last_error: Exception | None = None
+        counted = host == "api.github.com" and "/search/" not in url and self.ledger is not None
+        if counted:
+            wait = self.ledger.wait_s()
+            if wait > 0 and not patient:
+                # The reserve is the other harvester's: said like GitHub says a spent quota.
+                return Response(url=key, status=429, text="", headers={
+                    "x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(self.ledger.reset))})
+            if wait > 0:
+                time.sleep(min(wait, 3600.0))
         for attempt in range(ATTEMPTS):
             self._wait(host, url)
             self.requests[host] = self.requests.get(host, 0) + 1
@@ -262,6 +354,12 @@ class Client:
                 last_error = e
                 time.sleep(min(MAX_WAIT_S, 2.0 ** attempt))
                 continue
+            if counted:
+                self.ledger.note({k.lower(): v for k, v in r.headers.items()})
+            if r.status_code == 304 and stale is not None:
+                # Nothing changed: the copy kept is the answer, and it is fresh again.
+                self.cache.write(key, stale)
+                return stale
             # GitHub says "quota exhausted" with a 403, not a 429: without this
             # case, the search silently returned zero repositories.
             quota = r.status_code == 403 and r.headers.get("x-ratelimit-remaining") == "0"

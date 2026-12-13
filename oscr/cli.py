@@ -50,7 +50,7 @@ from datetime import date
 from pathlib import Path
 
 from . import catalog, db, harvest
-from .net import Cache, Client, github_token
+from .net import Cache, Client, QuotaLedger, github_token
 from .sources import arxiv, europepmc
 
 SETTINGS = Path.home() / ".config" / "oscr" / "settings"
@@ -273,6 +273,20 @@ def researchers_hint(argv: list[str], harvester: set[str]) -> None:
               f"harvester's. In this repository it runs as `PYTHONPATH=cli/src .venv/bin/python -m oscr_cli {word}`; "
               "elsewhere, as the `oscr` installed with `uv tool install ./cli` or `pipx install ./cli`.",
               file=sys.stderr)
+
+
+def _github_pace(a: argparse.Namespace, cfg: dict[str, str]) -> dict:
+    """The GitHub pace and the shared quota ledger (net.QuotaLedger) of this process. Both harvesters
+    write the ledger (`OSCR_GITHUB_LEDGER`, beside the settings by default); only the AI one, `oscr
+    arxiv`, asks every `OSCR_CS_GITHUB_INTERVAL` seconds (2.5) and keeps `OSCR_CS_GITHUB_RESERVE`
+    requests of the hour (3,000) for the neuroscience one."""
+    def setting(key: str, default: str) -> str:
+        return os.environ.get(key) or cfg.get(key) or default
+    path = Path(setting("OSCR_GITHUB_LEDGER", str(SETTINGS.parent / "github-quota.json")))
+    if a.command != "arxiv":
+        return {"ledger": QuotaLedger(path)}
+    return {"github_interval": float(setting("OSCR_CS_GITHUB_INTERVAL", "2.5")),
+            "ledger": QuotaLedger(path, int(setting("OSCR_CS_GITHUB_RESERVE", "3000")))}
 
 
 def _arxiv(con, client: Client, opts, a) -> None:
@@ -648,7 +662,7 @@ def main(argv: list[str] | None = None) -> int:
     _ready = str(Path(a.db).with_name("oscr.ready"))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    client = Client(Cache(opts.cache), offline=a.offline)
+    client = Client(Cache(opts.cache), offline=a.offline, **_github_pace(a, cfg))
     t0 = time.time()
     try:
         if a.command == "run":

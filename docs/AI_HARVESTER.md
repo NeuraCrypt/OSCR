@@ -64,6 +64,28 @@ papers' text kept for research and never served, no claim that arXiv endorses th
   these tools too.
 - `ai_venue` stays out of the public database until the AI papers join the site (plan phase 8).
 
+## Phase 3, first part: sharing GitHub with the neuroscience harvester
+
+`oscr/net.py` (`QuotaLedger`, `Client(github_interval=, ledger=)`), `oscr/cli.py` (`_github_pace`),
+tests `tests/test_quota_ledger.py`.
+
+- **One counter for one token.** Every answer of GitHub's REST API says how many requests are left
+  in the hour and when the hour starts again. Both harvesters use the same token, so they read the
+  same counter. Each one writes the latest numbers in a small file, `~/.config/oscr/github-quota.json`
+  (`OSCR_GITHUB_LEDGER`), at most every 5 seconds. The search API has its own quota and is not
+  counted.
+- **The reserve.** `oscr arxiv` stops asking GitHub while 3,000 requests or fewer are left
+  (`OSCR_CS_GITHUB_RESERVE`), until the hour starts again. Those 3,000 are kept for the
+  neuroscience harvester. A caller that can do without GitHub is told "quota spent" at once; the
+  others wait for the new hour.
+- **The pace.** `oscr arxiv` asks GitHub at most once every 2.5 seconds (`OSCR_CS_GITHUB_INTERVAL`),
+  so at most 1,440 requests an hour. The neuroscience harvester keeps its 0.8 seconds.
+- **ETag.** A GitHub answer kept in the cache keeps its ETag. When the copy is past its time, it is
+  asked again with `If-None-Match`; GitHub answers 304 when nothing changed, and a 304 does not count
+  against the quota. Both harvesters gain this.
+- Still to come in phase 3: the job queue per stage, the queues per host, skipping the files already
+  read (same git blob), and GraphQL for several repositories in one request.
+
 ## Trying it on the Mac (without touching the neuroscience database)
 
 ```sh
