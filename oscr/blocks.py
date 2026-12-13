@@ -85,10 +85,11 @@ def normalize(text: str) -> str:
 # ---------------------------------------------------------------------------------------
 # The blocks of the matches.
 
-def _swhids(con: sqlite3.Connection) -> Any:
-    """`swhid(repo, path)`: the file's content SWHID, "" when its text is not the verified file."""
+def _swhids(con: sqlite3.Connection, known: dict[tuple[str, str], str] | None = None) -> Any:
+    """`swhid(repo, path)`: the file's content SWHID, "" when its text is not the verified file.
+    `known` (the export's, from `catalog.script_lots`) spares reading the texts again."""
     from .catalog import content_swhid
-    seen: dict[tuple[str, str], str] = {}
+    seen: dict[tuple[str, str], str] = dict(known or {})
 
     def swhid(repo: str, path: str) -> str:
         if (repo, path) not in seen:
@@ -98,14 +99,15 @@ def _swhids(con: sqlite3.Connection) -> Any:
     return swhid
 
 
-def current_blocks(con: sqlite3.Connection, article_id: str | None = None) -> tuple[dict[str, dict[str, Any]],
+def current_blocks(con: sqlite3.Connection, article_id: str | None = None,
+                   swhids: dict[tuple[str, str], str] | None = None) -> tuple[dict[str, dict[str, Any]],
                                                                                     dict[tuple[str, int], str]]:
     """The blocks the matches name now: {id: facts}, and {(paper, match number): id}. Papers out of
     scope, maps and files withheld at a removal request give none."""
     from .catalog import IN_SCOPE_IDS, withheld
     from .entities import normalize_doi
     held = withheld(con)
-    swhid = _swhids(con)
+    swhid = _swhids(con, swhids)
     blocks: dict[str, dict[str, Any]] = {}
     pairs: dict[tuple[str, int], str] = {}
     where = "AND al.article_id = ?" if article_id else ""
@@ -137,13 +139,14 @@ def _overlap(a: dict[str, Any], b: sqlite3.Row | dict[str, Any]) -> int:
     return min(a["end_line"], b["end_line"]) - max(a["start_line"], b["start_line"]) + 1
 
 
-def sync(con: sqlite3.Connection, now: float | None = None) -> dict[tuple[str, int], str]:
+def sync(con: sqlite3.Connection, now: float | None = None,
+         swhids: dict[tuple[str, str], str] | None = None) -> dict[tuple[str, int], str]:
     """Record the blocks the matches name now (`code_block`), keep the others as superseded or
     withdrawn, and return {(paper, match number): id} for the export. Idempotent: run twice, the
     second run changes nothing but `last_seen`."""
     from .catalog import IN_SCOPE_IDS, withheld
     now = time.time() if now is None else now
-    blocks, pairs = current_blocks(con)
+    blocks, pairs = current_blocks(con, swhids=swhids)
     known = {r["id"]: r for r in con.execute("SELECT * FROM code_block")}
     for bid, b in blocks.items():
         old = known.get(bid)

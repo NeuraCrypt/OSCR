@@ -55,7 +55,38 @@ CREATE TABLE IF NOT EXISTS lot(
     written_at REAL
 );
 CREATE INDEX IF NOT EXISTS member_lot ON member(lot);
+CREATE TABLE IF NOT EXISTS text_fact(
+    sha256 TEXT NOT NULL,
+    rule   TEXT NOT NULL,           -- catalog.text_rule: the masking rule and the mode they hold for
+    bad    INTEGER NOT NULL,        -- an unreadable character was replaced by "?"
+    masked INTEGER NOT NULL,        -- email addresses were masked
+    swhid  TEXT NOT NULL,
+    PRIMARY KEY (sha256, rule)
+) WITHOUT ROWID;
 """
+
+
+class LazyEntry:
+    """A lot entry whose text is read only if its lot must be written (`Store.update`): `stamp` names
+    everything the entry is made of but the text, which its digest fixes for a rule (`rule`)."""
+
+    __slots__ = ("_load", "language", "lines", "truncated", "stamp")
+
+    def __init__(self, load: Any, language: str, lines: Any, truncated: bool, rule: str) -> None:
+        self._load = load
+        self.language, self.lines, self.truncated = language, lines, truncated
+        self.stamp = hashlib.sha1(json.dumps([language, lines, bool(truncated), rule]).encode()).hexdigest()
+
+    def materialize(self) -> dict[str, Any]:
+        return {"text": self._load(), "language": self.language, "lines": self.lines, "truncated": self.truncated}
+
+
+def _plain(entry: Any) -> dict[str, Any]:
+    return entry.materialize() if isinstance(entry, LazyEntry) else entry
+
+
+def _stamp(entry: Any) -> str:
+    return entry.stamp if isinstance(entry, LazyEntry) else ""
 
 
 def _dump(lot: dict[str, Any]) -> str:
@@ -89,7 +120,21 @@ class Store:
         self.index.parent.mkdir(parents=True, exist_ok=True)
         con = sqlite3.connect(self.index, timeout=60)
         con.executescript(_SCHEMA)
+        if "stamp" not in {r[1] for r in con.execute("PRAGMA table_info(member)")}:
+            con.execute("ALTER TABLE member ADD COLUMN stamp TEXT NOT NULL DEFAULT ''")
         return con
+
+    def text_facts(self, rule: str) -> dict[str, tuple[bool, bool, str]]:
+        """What the texts already read gave under `rule`: {sha256: (bad, masked, swhid)}."""
+        with self._db() as con:
+            return {sha: (bool(bad), bool(masked), swhid) for sha, bad, masked, swhid in con.execute(
+                "SELECT sha256, bad, masked, swhid FROM text_fact WHERE rule = ?", (rule,))}
+
+    def remember_text_facts(self, rule: str, facts: dict[str, tuple[bool, bool, str]]) -> None:
+        with self._db() as con:
+            con.execute("DELETE FROM text_fact WHERE rule != ? AND rule LIKE ?", (rule, "%:" + rule.split(":")[-1]))
+            con.executemany("INSERT OR REPLACE INTO text_fact VALUES (?, ?, ?, ?, ?)",
+                            [(sha, rule, int(b), int(m), w) for sha, (b, m, w) in facts.items()])
 
     def adopt(self, old: Path | None) -> int:
         """Bring the lots already online into the store, once, as they are: from `old` (the folder
@@ -121,7 +166,7 @@ class Store:
                 n += 1
             return n
 
-    def update(self, texts: dict[str, dict[str, Any]], *, remove: set[str] | None = None,
+    def update(self, texts: dict[str, Any], *, remove: set[str] | None = None,
                now: float | None = None, target: int = LOT_TARGET) -> tuple[dict[str, str], str]:
         """Write the texts to show (`{sha256: entry}`, every file the site shows) into the lots:
         a known file stays where it is, a new one goes to the open lot, a file whose entry changed
@@ -129,26 +174,35 @@ class Store:
         (what must not be shown: a removal request, a withdrawn or off-topic paper's code); one that
         merely left the export (a repository read again at a newer commit) stays, unseen, so that
         its lot does not change. `remove` None: every file no longer shown leaves.
+        An entry may be a `LazyEntry`: a known file whose stamp is unchanged is not read at all.
         Returns `{sha256: lot name}` and a summary."""
         now = time.time() if now is None else now
         self.lots.mkdir(parents=True, exist_ok=True)
         with self._db() as con:
-            known = {sha: (lot, digest) for sha, lot, digest in con.execute("SELECT sha256, lot, entry FROM member")}
+            known = {sha: (lot, digest, stamp) for sha, lot, digest, stamp in con.execute(
+                "SELECT sha256, lot, entry, stamp FROM member")}
             lots = {name: {"number": number, "bytes": size, "files": files, "closed": bool(closed)}
                     for name, number, size, files, closed in con.execute(
                         "SELECT name, number, bytes, files, closed FROM lot")}
         place: dict[str, str] = {}
         changed: dict[str, dict[str, dict[str, Any] | None]] = {}   # lot -> {sha: new entry, or None: leaves}
         fresh = []
+        restamp: dict[str, tuple[str, str]] = {}     # sha -> (entry digest, stamp), when learned
         for sha, entry in texts.items():
             if sha in known:
-                lot, digest = known[sha]
+                lot, digest, stamp = known[sha]
                 place[sha] = lot
-                if digest != _entry_digest(entry):
-                    changed.setdefault(lot, {})[sha] = entry
+                if stamp and stamp == _stamp(entry):
+                    continue                         # nothing it is made of changed: not read
+                plain = _plain(entry)
+                new_digest = _entry_digest(plain)
+                if digest != new_digest:
+                    changed.setdefault(lot, {})[sha] = plain
+                if _stamp(entry) != stamp:
+                    restamp[sha] = (new_digest, _stamp(entry))
             else:
                 fresh.append(sha)
-        for sha, (lot, _digest) in known.items():
+        for sha, (lot, _digest, _s) in known.items():
             if sha not in texts and (remove is None or sha in remove):
                 changed.setdefault(lot, {})[sha] = None
         # The open lot: the highest number, unless it is closed (then a new one).
@@ -172,10 +226,11 @@ class Store:
                     c[sha] = entry
         added = 0
         new_lots = []
+        stamps = {sha: _stamp(texts[sha]) for sha in fresh}
         if fresh:
             size = len(_dump(content(open_name)).encode()) if open_name else 0
             for sha in sorted(fresh):
-                entry = texts[sha]
+                entry = texts[sha] = _plain(texts[sha])
                 grow = _entry_bytes(sha, entry)
                 if open_name is None or (size + grow > target and content(open_name)):
                     if open_name is not None:
@@ -215,8 +270,10 @@ class Store:
                         con.execute("DELETE FROM member WHERE sha256 = ?", (sha,))
                     else:
                         con.execute("UPDATE member SET entry = ? WHERE sha256 = ?", (_entry_digest(entry), sha))
-            con.executemany("INSERT OR REPLACE INTO member(sha256, lot, entry) VALUES (?, ?, ?)",
-                            [(sha, place[sha], _entry_digest(texts[sha])) for sha in fresh])
+            con.executemany("UPDATE member SET entry = ?, stamp = ? WHERE sha256 = ?",
+                            [(d, st, sha) for sha, (d, st) in restamp.items()])
+            con.executemany("INSERT OR REPLACE INTO member(sha256, lot, entry, stamp) VALUES (?, ?, ?, ?)",
+                            [(sha, place[sha], _entry_digest(texts[sha]), stamps[sha]) for sha in fresh])
             for name, v in lots.items():
                 con.execute("INSERT INTO lot(name, number, bytes, files, closed, written_at) VALUES (?, ?, ?, ?, ?, ?) "
                             "ON CONFLICT(name) DO UPDATE SET bytes = excluded.bytes, files = excluded.files, "

@@ -166,3 +166,29 @@ def test_a_file_that_merely_left_the_export_stays_and_its_lot_does_not_change(tm
     assert store.path("00").stat().st_mtime_ns == 1 and "0 removed" in said and sha(2) in lot_files(store)["00"]
     place, said = store.update(texts(1), remove={sha(2)})
     assert sha(2) not in lot_files(store)["00"] and "1 removed" in said
+
+
+def test_a_known_lazy_entry_with_its_stamp_is_not_read(tmp_path):
+    """A lot entry given lazily (catalog.script_lots since 2026-12-13) is read only when its lot must
+    be written: once for a new file, once to learn the stamp of a file stored before stamps, never
+    after."""
+    store = Store.at(tmp_path / "s")
+    store.update(texts(1))                                  # stored before stamps were kept
+    reads: list[int] = []
+
+    def lazy(n: int) -> scriptlots.LazyEntry:
+        def load() -> str:
+            reads.append(n)
+            return str(n) * 10
+        return scriptlots.LazyEntry(load, "Python", 1, False, "rule")
+
+    place, _ = store.update({sha(1): lazy(1), sha(2): lazy(2)})
+    assert sorted(reads) == [1, 2] and place == {sha(1): "00", sha(2): "00"}
+    before = lot_files(store)
+    reads.clear()
+    place, said = store.update({sha(1): lazy(1), sha(2): lazy(2)})
+    assert reads == [] and "0 lot(s) written" in said and lot_files(store) == before
+    # A change of what the entry is made of (here its rule) reads it again.
+    changed = scriptlots.LazyEntry(lambda: reads.append(9) or "x", "Python", 1, False, "other rule")
+    store.update({sha(1): lazy(1), sha(2): changed})
+    assert reads == [9] and lot_files(store)["00"][sha(2)]["text"] == "x"

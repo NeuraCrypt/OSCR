@@ -536,7 +536,55 @@ def _original_bytes(text: str):
             continue
 
 
-def script_lots(con: sqlite3.Connection, public: bool) -> dict[int, dict[str, Any]]:
+#: What a file's shown text depends on besides its bytes: the email masking and the replacement of
+#: an unreadable character. Its facts cached by digest (`scriptlots.Store.text_facts`) hold for this
+#: rule only: a change of either makes every cached fact stale, read again from the texts.
+TEXT_RULE = hashlib.sha1(f"{_EMAIL_IN_TEXT.pattern}|{EMAIL_MASK}|\ufffd->?".encode()).hexdigest()[:16]
+
+
+def public_text(raw: str, public: bool) -> tuple[str, bool, bool]:
+    """The text shown for a file's stored text `raw`: (text, an unreadable character was replaced,
+    email addresses were masked)."""
+    bad = "\ufffd" in raw
+    text = raw.replace("\ufffd", "?") if bad else raw
+    masked = False
+    if public and "@" in text:
+        shown = mask_emails(text)
+        masked = shown != text
+        text = shown
+    return text, bad, masked
+
+
+def text_rule(public: bool) -> str:
+    return f"{TEXT_RULE}:{'public' if public else 'private'}"
+
+
+class LazyFile(dict):
+    """A file of `script_lots` whose `text` is read from the database when it is asked for, and never
+    kept: until 2026-12-13 every text (21 GB in oscr.db) was read and held for the whole export, every
+    night, though the lots need only the new ones. Every other field is stored as usual."""
+
+    __slots__ = ("_load",)
+
+    def __init__(self, load: Any, fields: dict[str, Any]) -> None:
+        super().__init__(fields)
+        self._load = load
+
+    def __getitem__(self, key: str) -> Any:
+        return self._load() if key == "text" else super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._load() if key == "text" else super().get(key, default)
+
+    def __contains__(self, key: object) -> bool:
+        return key == "text" or super().__contains__(key)
+
+
+_FACTS_SQL = ("SELECT repo, path, language, kind, size, lines, digest, truncated, note, text IS NULL AS no_text "
+              "FROM file WHERE repo = ? ORDER BY kind DESC, path")
+
+
+def script_lots(con: sqlite3.Connection, public: bool, facts: Any = None) -> dict[int, dict[str, Any]]:
     """The scripts, repository by repository, split into lots by `lot_of(repo)`.
 
     Since 2026-09-29 (owner's decision) every file's text is shown from OSCR's own copy,
@@ -551,8 +599,20 @@ def script_lots(con: sqlite3.Connection, public: bool) -> dict[int, dict[str, An
     public database) read it; the display ignores it. `source` (public mode) is where a reader's
     browser may fetch a file itself, kept as a graceful FALLBACK for the rare case where a digest
     lot is missing a file. What a removal request withheld keeps neither text nor digest.
+
+    A file's text is read only when asked for (`LazyFile`). What the facts need of it (whether an
+    unreadable character was replaced, whether addresses were masked, its SWHID) comes from `facts`
+    (a `scriptlots.Store`: `text_facts`, `remember_text_facts`) for a digest seen before under the same
+    `TEXT_RULE`; otherwise the text is read once here and its facts given to `facts` to keep.
     """
     lots: dict[int, dict[str, Any]] = defaultdict(dict)
+    rule = text_rule(public)
+    known: dict[str, tuple[bool, bool, str]] = facts.text_facts(rule) if facts is not None else {}
+    learned: dict[str, tuple[bool, bool, str]] = {}
+
+    def raw_text(repo: str, path: str) -> str | None:
+        row = con.execute("SELECT text FROM file WHERE repo = ? AND path = ?", (repo, path)).fetchone()
+        return row[0] if row else None
     repos = {r["repo"]: r for r in con.execute("SELECT * FROM repository")}
     # The copies withheld at a removal request leave the public outputs.
     held = withheld(con) if public else Withheld()
@@ -569,60 +629,80 @@ def script_lots(con: sqlite3.Connection, public: bool) -> dict[int, dict[str, An
         except ValueError:
             listed = set()
         files = []
-        for f in con.execute("SELECT * FROM file WHERE repo = ? ORDER BY kind DESC, path", (repo,)):
+        for f in con.execute(_FACTS_SQL, (repo,)).fetchall():
             file_withheld = public and (repo, f["path"]) in held.files
             is_note = f["kind"] == "note"
-            text = None if (repo_withheld or file_withheld or is_note) else f["text"]
-            original = text
+            has_text = not (repo_withheld or file_withheld or is_note or f["no_text"])
             note = NOTE_WITHHELD if (repo_withheld or file_withheld) else (f["note"] or "")
-            if text and "�" in text:
-                # The replacement character is already in the ORIGINAL ("S�ren" in
+            sha = f["digest"] if re.fullmatch(r"[0-9a-f]{64}", f["digest"] or "") else ""
+            bad = masked = False
+            swhid = ""
+            if has_text:
+                if sha and sha in known:
+                    bad, masked, swhid = known[sha]
+                elif sha and sha in learned:
+                    bad, masked, swhid = learned[sha]
+                else:
+                    raw = raw_text(repo, f["path"]) or ""
+                    _shown, bad, masked = public_text(raw, public)
+                    swhid = content_swhid(raw, sha) if sha else ""
+                    if sha:
+                        learned[sha] = (bad, masked, swhid)
+            if bad:
+                # The replacement character is already in the ORIGINAL ("S\ufffdren" in
                 # legendflex.m): the database keeps it as is, the export says so.
-                text = text.replace("�", "?")
                 note = (note + "; " if note else "") + 'unreadable character in the original, replaced by "?"'
-            if public and text and "@" in text:
-                masked = mask_emails(text)
-                if masked != text:
-                    text = masked
-                    note = (note + "; " if note else "") + "email addresses hidden (read the original at the source)"
-            facts: dict[str, Any] = {}
+            if masked:
+                note = (note + "; " if note else "") + "email addresses hidden (read the original at the source)"
+            extra: dict[str, Any] = {}
             # A file OSCR has a copy of: its digest keys its text lot (deduplicated) and lets the
             # reader fetch it. A withheld, binary, note or digest-less file has none.
-            if text is not None and re.fullmatch(r"[0-9a-f]{64}", f["digest"] or ""):
+            if has_text and sha:
                 # `text_lot` is set once the lots are written (`scriptlots.Store.update`, in `generate`).
-                facts = {"sha256": f["digest"], "size": f["size"]}
-                swhid = content_swhid(original, f["digest"])
+                extra = {"sha256": sha, "size": f["size"]}
                 if swhid:
-                    facts["swhid"] = swhid
+                    extra["swhid"] = swhid
                 via = file_via(source, f["path"], listed) if source and source.get("via") else ""
                 if via:
-                    facts["via"] = via
-            files.append({
+                    extra["via"] = via
+            fields = {
                 "path": f["path"], "language": f["language"], "kind": f["kind"], "lines": f["lines"],
-                "text": text, "truncated": bool(f["truncated"]), "note": note,
-                "source_url": file_url(d, f["path"]) if not is_note else "", **facts})
+                "text": None, "truncated": bool(f["truncated"]), "note": note,
+                "source_url": file_url(d, f["path"]) if not is_note else "", **extra}
+            if has_text:
+                del fields["text"]
+                files.append(LazyFile(lambda r=repo, p=f["path"]: public_text(raw_text(r, p) or "", public)[0], fields))
+            else:
+                files.append(fields)
         entry = {"repo": repo, "commit": d["commit_id"] or "", "license": d["license"] or "",
                  "published": published, "copyable": can_copy, "files": files}
         if source is not None:
             entry["redistributable"] = d["redistributable"]
             entry["source"] = source
         lots[lot_of(repo)][repo] = entry
+    if facts is not None and learned:
+        facts.remember_text_facts(rule, learned)
     return lots
 
 
-def _digest_texts(scripts: dict[int, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _digest_texts(scripts: dict[int, dict[str, Any]], rule: str = "") -> dict[str, Any]:
     """The scripts' TEXT, keyed by SHA-256 and deduplicated: each unique file once,
     `{ sha256: {text, language, lines, truncated} }`. A withheld, binary, note or digest-less file has
     no `sha256` in `script_lots`, so it is never here. The lots they go to: `oscr/scriptlots.py`."""
-    texts: dict[str, dict[str, Any]] = {}
+    from .scriptlots import LazyEntry
+    texts: dict[str, Any] = {}
     for lot in scripts.values():
         for entry in lot.values():
             for f in entry["files"]:
                 sha = f.get("sha256")
-                if not sha or f["text"] is None:
+                if not sha or sha in texts:
                     continue
-                texts.setdefault(sha, {"text": f["text"], "language": f["language"], "lines": f["lines"],
-                                       "truncated": f["truncated"]})
+                if isinstance(f, LazyFile):
+                    # Read only if its lot must be written (scriptlots.Store.update).
+                    texts[sha] = LazyEntry(f._load, f["language"], f["lines"], f["truncated"], rule)
+                elif f["text"] is not None:
+                    texts[sha] = {"text": f["text"], "language": f["language"], "lines": f["lines"],
+                                  "truncated": f["truncated"]}
     return texts
 
 
@@ -745,13 +825,16 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
     d = catalog_data(con)
     d["public"] = public
     phase("catalogue data")
-    scripts = script_lots(con, public)
+    store = lots if lots is not None else scriptlots.Store(folder / "scripts", folder / "scripts-index.db")
+    store.adopt(None)
+    scripts = script_lots(con, public, facts=store)
     phase("scripts read")
     # The block identifiers (oscr/blocks.py): recorded, then written on each match. A failure leaves
     # the matches without them, never the night without its publication.
     from . import blocks
     try:
-        block_ids = blocks.sync(con)
+        block_ids = blocks.sync(con, swhids={(repo, f["path"]): f.get("swhid", "") for content in scripts.values()
+                                              for repo, entry in content.items() for f in entry["files"]})
     except (sqlite3.Error, blocks.CollisionError) as e:
         con.rollback()
         print(f"block identifiers: not recorded tonight ({e})", flush=True)
@@ -759,9 +842,7 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
     alignments = alignment_lots(con, block_ids)
     phase("block identifiers and alignments")
     # The scripts' text (keyed by sha256, deduplicated) into lots that keep their files for good.
-    store = lots if lots is not None else scriptlots.Store(folder / "scripts", folder / "scripts-index.db")
-    store.adopt(None)
-    place, said = store.update(_digest_texts(scripts), remove=hidden_digests(con, public))
+    place, said = store.update(_digest_texts(scripts, text_rule(public)), remove=hidden_digests(con, public))
     print(said, flush=True)
     phase("script lots")
     _place_texts(scripts, place)

@@ -290,3 +290,28 @@ def test_a_files_swhid_is_git_s_blob_hash_of_the_verified_text(tmp_path):
     assert files["run.py"]["text"] != masked and files["run.py"]["swhid"] == want
     # A digest that is not the text's (here a made-up one): no SWHID.
     assert "swhid" not in files["big.py"]
+
+
+def test_a_text_already_read_is_not_read_again(tmp_path):
+    """The nightly read every file's text (21 GB) to learn a few facts; since 2026-12-13 the facts of
+    a text already read come from the lot store, and a text is read only when its lot is written."""
+    from oscr import scriptlots
+    con = _world(tmp_path)
+    store = scriptlots.Store.at(tmp_path / "lots")
+    reads: list[str] = []
+    con.set_trace_callback(lambda sql: reads.append(sql) if sql.startswith("SELECT text FROM file") else None)
+    first = catalog.script_lots(con, public=True, facts=store)
+    assert reads, "the first night reads the texts"
+    place, _ = store.update(catalog._digest_texts(first, catalog.text_rule(True)))
+    assert place
+    reads.clear()
+    again = catalog.script_lots(con, public=True, facts=store)
+    store.update(catalog._digest_texts(again, catalog.text_rule(True)))
+    # Nothing changed: no text with a digest is read (a file read before digests were kept, none in
+    # the real stock, has nothing to key its facts by).
+    assert [q for q in reads if "old.py" not in q and "LICENSE" not in q] == []
+    # The facts are the same as when the texts were read.
+    files = {f["path"]: f for f in _entry(again, "github.com/lab/code")["files"]}
+    assert "email addresses hidden" in files["run.py"]["note"] and files["run.py"]["sha256"] == DIGEST
+    assert files["run.py"]["text"] == "print('hi')  # [email hidden]\n"
+    assert _entry(again, "github.com/lab/code") == _entry(catalog.script_lots(con, public=True), "github.com/lab/code")
