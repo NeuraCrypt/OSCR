@@ -301,6 +301,17 @@ def _arxiv(con, client: Client, opts, a) -> None:
             con, client, [c.strip() for c in a.categories.split(",") if c.strip()], opts, until=a.until,
             initial_days=a.days, venues=a.max or 500, sources=sources, report=lambda m: print(m, flush=True)))
         return
+    if a.action in ("pwc-import", "pwc-check", "pwc-stats"):
+        from . import pwc
+        if a.action == "pwc-import":
+            rows = pwc.read_file(Path(a.file)) if a.file else pwc.fetch(client)
+            print(pwc.import_rows(con, rows))
+        elif a.action == "pwc-check":
+            deadline = time.time() + a.hours * 3600 if a.hours else None
+            pwc.check(con, limit=a.max or 1000, deadline=deadline, report=lambda m: print(m, flush=True))
+        else:
+            print(json.dumps(pwc.stats(con), indent=1))
+        return
     if a.action == "venues":
         deadline = time.time() + a.hours * 3600 if a.hours else None
         aipaper.venues_pass(con, client, limit=a.max or 500, deadline=deadline,
@@ -375,18 +386,22 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--back-to", type=int, default=2000, help="the oldest year to walk back to")
 
     ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
-    ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run"],
+    ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run", "pwc-import", "pwc-check", "pwc-stats"],
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
                          "sets: arXiv's set names, to check the categories; venues: where the papers "
                          "were published, from Crossref and DBLP (--max papers, 500 by default); run: "
                          "passes and venues until --until, waiting while the nightly publication runs "
-                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist)")
+                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist); pwc-import: "
+                         "Papers with Code's frozen links (Hugging Face, or --file); pwc-check: their "
+                         "repositories, by git ls-remote (--max, 1,000 by default); pwc-stats: the figures "
+                         "per year (oscr/pwc.py)")
     ax.add_argument("ids", nargs="*", help="arXiv ids, for read (2501.01234)")
     ax.add_argument("--categories", default=cfg.get("OSCR_ARXIV_CATEGORIES", ",".join(arxiv.WAVE_1)),
                     help="comma-separated arXiv categories (default: the first wave, the core of AI)")
     ax.add_argument("--days", type=int, default=7, help="first pass: how many days back")
     ax.add_argument("--max", type=int, default=None, help="at most this many papers per category")
     ax.add_argument("--hours", type=float, default=0, help="stop after this many hours (0: no limit)")
+    ax.add_argument("--file", default="", help="pwc-import: a local Parquet, JSON or JSON-lines file")
     ax.add_argument("--until", default=cfg.get("OSCR_CS_UNTIL", "14:00"),
                     help="run: the local time the day's work ends (14:00, the owner's window 08:00-14:00)")
 

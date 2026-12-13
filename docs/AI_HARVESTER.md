@@ -137,6 +137,24 @@ paper in `ai_fact`, out of the public database until phase 8.
   configuration files, a fixed random seed in the code, tests, a license. The score counts them.
 - Left for later: the code lineage (forks and reuse between papers).
 
+## Phase 7, first part: Papers with Code's frozen links, checked again
+
+`oscr/pwc.py`, migration `0016_pwc.sql`, tests `tests/test_pwc.py`.
+
+- Papers with Code shut down in July 2025. Its last links were saved by Hugging Face as the public
+  dataset `pwc-archive/links-between-paper-and-code` (about 300,000 links). Nobody checks them now.
+- `oscr arxiv pwc-import` reads the dataset (Hugging Face's Parquet listing, or `--file` with a
+  Parquet, JSON or JSON-lines copy) into `pwc_link`: the arXiv id, the repository, and Papers with
+  Code's own flags (official, mentioned in the paper, framework). Only forge links with an arXiv id
+  are kept. Imported again, a row keeps its check.
+- `oscr arxiv pwc-check` checks each repository once with `git ls-remote`, like the harvest: no
+  GitHub API request, so no quota. One repository a second, official links first. A network failure
+  is never written as "gone". Checked again after 90 days.
+- In `oscr arxiv run`, the hour after each pass checks these links instead of resting.
+- `oscr arxiv pwc-stats` gives, per year of the paper, the links checked, alive and gone, official
+  links apart. This is the first public figure of the plan; publishing it is the owner's step.
+- `pwc_link` stays out of the public database.
+
 ## Trying it on the Mac (without touching the neuroscience database)
 
 ```sh
@@ -154,3 +172,4 @@ mkdir -p /Volumes/Expansion/OSCR-heavy/cs
 still the first harvester's (0.8 s): the shared quota ledger is phase 3, so a long pass waits for it.
 
 `arxiv venues --max 50` asks Crossref and DBLP about fifty papers.
+`arxiv pwc-import` then `arxiv pwc-check --max 200` then `arxiv pwc-stats` give a first figure.

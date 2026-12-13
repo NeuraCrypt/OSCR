@@ -124,6 +124,7 @@ def _reference_public_db(con: sqlite3.Connection, path: Path, report=lambda m: N
     target.execute("DROP TABLE IF EXISTS arxiv_record")
     target.execute("DROP TABLE IF EXISTS ai_venue")
     target.execute("DROP TABLE IF EXISTS ai_fact")
+    target.execute("DROP TABLE IF EXISTS pwc_link")
     step("email masking")
     last = 0
     while batch := target.execute("SELECT rowid, text FROM file WHERE rowid > ? AND text LIKE '%@%' ORDER BY rowid LIMIT ?",

@@ -913,7 +913,10 @@ PUBLIC_DB_DROPPED = frozenset({"epmc_record", "openalex_record", "version", "lin
                                # join the site (plan phase 8), not before.
                                "ai_venue",
                                # What the registry says of an AI paper's code (oscr/aifacts.py): phase 8 too.
-                               "ai_fact"})
+                               "ai_fact",
+                               # Papers with Code's frozen links and their check (oscr/pwc.py): published with
+                               # the figures, the owner's step (plan phases 8 and 9).
+                               "pwc_link"})
 
 
 def remove_public_db_leftovers(folder: Path) -> int:

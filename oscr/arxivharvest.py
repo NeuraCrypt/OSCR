@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import aifacts, aipaper, db, harvest
+from . import aifacts, aipaper, db, harvest, pwc
 from .net import Client, Outage
 from .sources import arxiv
 
@@ -226,7 +226,8 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
 
     Until `until`: while the nightly publication holds its lock, wait; otherwise one pass over the
     categories (interrupted at `until` or when the nightly starts), then the published venues of up to
-    `venues` papers (Crossref, DBLP), then their Hugging Face models and datasets, then rest an hour.
+    `venues` papers (Crossref, DBLP), then their Hugging Face models and datasets, then an hour checking
+    Papers with Code's frozen links (oscr/pwc.py), or resting when none is due.
     Returns what was done."""
     from . import aipaper
     if locked is None:
@@ -234,7 +235,7 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         locked = watchdog.locked
     stop_nightly = _lock_watch(locked)
     categories = list(categories)
-    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "waits": 0}
+    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "pwc_checked": 0, "waits": 0}
     while True:
         end = _clock_today(until, now())
         if now() >= end:
@@ -255,4 +256,10 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         if now() < end and not stop_nightly():
             done["hugging_face"] += aifacts.hf_pass(con, client, limit=venues, deadline=end, report=report)["asked"]
         if now() < end and not t.interrupted:
-            sleep(min(REST_S, max(1.0, end - now())))
+            # The hour before the next pass checks Papers with Code's frozen links (oscr/pwc.py), then
+            # rests for what is left of it.
+            rest_end = min(end, now() + REST_S)
+            if not stop_nightly():
+                done["pwc_checked"] += pwc.check(con, limit=100_000, deadline=rest_end, report=report)["checked"]
+            if now() < rest_end:
+                sleep(max(1.0, rest_end - now()))
