@@ -114,6 +114,7 @@ VENUES: list[tuple[str, str, str]] = [
     ("ICLR", "conference", r"\bICLR\b|International\s+Conference\s+on\s+Learning\s+Representations"),
     ("AAAI", "conference", r"\bAAAI\b"),
     ("IJCAI", "conference", r"\bIJCAI\b"),
+    ("IJCNN", "conference", r"\bIJCNN\b|International\s+Joint\s+Conference\s+on\s+Neural\s+Networks"),
     ("CVPR", "conference", r"\bCVPR\b|Computer\s+Vision\s+and\s+Pattern\s+Recognition\s+Conference"),
     ("ICCV", "conference", r"\bICCV\b"),
     ("ECCV", "conference", r"\bECCV\b"),
@@ -166,7 +167,7 @@ _ACCEPTED = re.compile(r"\b(?:accepted|to\s+appear|camera[\s-]*ready|in\s+press|
                        r"|presented\s+at|oral|spotlight|poster)\b", re.I)
 _SUBMITTED = re.compile(r"\b(?:submitted|under\s+review|in\s+submission|under\s+submission|preprint\s+under)\b", re.I)
 _WORKSHOP = re.compile(r"\bworkshops?\b", re.I)
-_YEAR4 = re.compile(r"\b(20[0-4]\d|19[89]\d)\b")
+_YEAR4 = re.compile(r"(?<!\d)(20[0-4]\d|19[89]\d)(?!\d)")
 
 
 @dataclass
@@ -195,7 +196,7 @@ def _year_near(text: str, start: int, end: int) -> int | None:
     if m:
         return 2000 + int(m.group(1))
     before = text[max(0, start - 8):start]
-    m = re.search(r"\b(\d{4})\s*$", before)
+    m = re.search(r"(?<!\d)(\d{4})\s*$", before)
     if m and 1980 <= int(m.group(1)) <= 2049:
         return int(m.group(1))
     m = _YEAR4.search(text)
@@ -210,6 +211,23 @@ def _clause(text: str, start: int, end: int) -> str:
     return text[left + 1:min(right) if right else len(text)].strip()
 
 
+_VENUE_WORD = re.compile(r"(?i)\b(journal|proceedings|conference|transactions|letters|review|symposium|workshop"
+                         r"|annals?|bulletin|magazine|statist|mathemat|physic|comput|science|engineering)")
+
+
+def _venue_words(journal_ref: str) -> str:
+    """The name of a journal or meeting the vocabulary does not know, from the authors' reference:
+    "Ann. Statist. 52 (2024) 1-30" gives "Ann. Statist."; "In 2021 International Joint Conference on
+    Neural Networks (IJCNN)" gives the conference's name, without the leading "In" and year. A first
+    piece that names no journal (a list of authors, "Maier et al.") gives the whole reference instead."""
+    text = re.sub(r"^(?:in|to appear in|published in|accepted (?:at|in|to|by))\s*:?\s*", "", journal_ref, flags=re.I)
+    text = re.sub(r"^(?:19|20)\d\d\s+", "", text)
+    head = re.split(r"[,(;]|\s(?:19|20)?\d{2,4}\b|\svol\.", text)[0].strip(" .:")
+    if len(head) >= 4 and (_VENUE_WORD.search(head) or re.search(r"\b[A-Z]{3,}\b|\.", head)):
+        return head[:120]
+    return text[:120]
+
+
 def from_text(comments: str, journal_ref: str = "") -> Venue | None:
     """The venue the authors name in arXiv's journal reference, then in the comments."""
     journal_ref = re.sub(r"\s+", " ", journal_ref or "").strip()
@@ -221,7 +239,7 @@ def from_text(comments: str, journal_ref: str = "") -> Venue | None:
                              "workshop" if _WORKSHOP.search(journal_ref) else "published",
                              "journal_ref", journal_ref[:200])
         y = _YEAR4.search(journal_ref)
-        return Venue(re.split(r"[,(]|\s\d", journal_ref)[0].strip()[:120], "", int(y.group(1)) if y else None,
+        return Venue(_venue_words(journal_ref), "", int(y.group(1)) if y else None,
                      "published", "journal_ref", journal_ref[:200])
     text = re.sub(r"\s+", " ", comments or "").strip()
     if not text:

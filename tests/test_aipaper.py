@@ -179,3 +179,17 @@ def test_the_ai_tools_are_found_in_the_scripts():
 
 def test_the_vocabulary_stays_consistent():
     assert repofeatures.check_vocabulary(repofeatures.vocabulary()) == []
+
+
+def test_a_journal_reference_the_vocabulary_does_not_know():
+    cases = {
+        "In2021 International Joint Conference on Neural Networks": ("IJCNN", 2021),
+        "In 2022 IEEE Conference on Decision and Control, pp 1-8": ("IEEE Conference on Decision and Control", 2022),
+        "Ann. Statist. 52 (2024) 1-30": ("Ann. Statist", 2024),
+        "SIAM Journal on Scientific Computing 46 (2024)": ("SIAM Journal on Scientific Computing", 2024),
+    }
+    for ref, (venue, year) in cases.items():
+        v = aipaper.from_text("", ref)
+        assert (v.venue, v.year, v.status) == (venue, year, "published"), ref
+    # A first piece that names no journal: the whole reference.
+    assert aipaper.from_text("", "Maier, Schmidt and Lee, unpublished").venue == "Maier, Schmidt and Lee, unpublished"
