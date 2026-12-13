@@ -113,6 +113,26 @@ tests `tests/test_quota_ledger.py`.
 - **Without the external disk**, `oscr arxiv run` does nothing and creates no folder: a folder
   `/Volumes/Expansion/...` made on the internal disk would fill it.
 
+## Phase 6, first part: the AI facts of a paper's code
+
+`oscr/aifacts.py`, migration `0015_ai_fact.sql`, tests `tests/test_aifacts.py`. One row per arXiv
+paper in `ai_fact`, out of the public database until phase 8.
+
+- **Code promised, then delivered or not.** The first sentence of the paper's own text (paragraphs,
+  footnotes, abstract) that promises its code ("Code will be released", "upon acceptance", "coming
+  soon") is kept, at most 200 characters. It must name code (code, implementation, models,
+  weights...). A past fact ("has been released") is not a promise. The promise is then set beside
+  the harvest's verdict: `delivered` (the repository is alive with scripts), `empty` (it answers
+  without a script), `dead` (it no longer answers) or `missing` (no repository).
+- **Time to code.** Days from the first arXiv version to the creation of the code repository
+  (GitHub's `created_at`, asked once a repository, cached a week, never past the reserve of the
+  shared quota), and to its latest commit. Negative when the repository came first.
+- **Hugging Face.** How many models and datasets cite the paper (their card's tag `arxiv:<id>`),
+  with the 20 most downloaded names. Asked once a month a paper, the newest first, after the venues
+  in `oscr arxiv run`.
+- Left for the second part: the reproducibility facts (environment files, pinned versions, weights,
+  a run command in the README) and the code lineage (forks and reuse between papers).
+
 ## Trying it on the Mac (without touching the neuroscience database)
 
 ```sh

@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import aipaper, db, harvest
+from . import aifacts, aipaper, db, harvest
 from .net import Client, Outage
 from .sources import arxiv
 
@@ -53,7 +53,11 @@ def scan(con, client: Client, art: arxiv.ArxivArticle, opts: harvest.Options, *,
         # No web page and no readable source: the metadata (DataCite, Crossref, GitHub, Hugging
         # Face) still speaks. scan_article asks the text door, which has nothing cached for it.
         db.log_event(con, "fulltext_unavailable", article=art.id, error="arXiv: no web page and no readable source")
-    return harvest.scan_article(con, client, art, opts, xml=xml, tally=tally)
+    status = harvest.scan_article(con, client, art, opts, xml=xml, tally=tally)
+    # The promise of code and the time to code (oscr/aifacts.py), once the links are judged.
+    aifacts.compute(con, client if opts.verify else None, art.id, xml)
+    con.commit()
+    return status
 
 
 #: How many papers ahead the reading thread fetches arXiv's pages and sources.
@@ -222,14 +226,15 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
 
     Until `until`: while the nightly publication holds its lock, wait; otherwise one pass over the
     categories (interrupted at `until` or when the nightly starts), then the published venues of up to
-    `venues` papers (Crossref, DBLP), then rest an hour. Returns what was done."""
+    `venues` papers (Crossref, DBLP), then their Hugging Face models and datasets, then rest an hour.
+    Returns what was done."""
     from . import aipaper
     if locked is None:
         from . import watchdog
         locked = watchdog.locked
     stop_nightly = _lock_watch(locked)
     categories = list(categories)
-    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "waits": 0}
+    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "waits": 0}
     while True:
         end = _clock_today(until, now())
         if now() >= end:
@@ -247,5 +252,7 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         done["with_code"] += t.with_code
         if now() < end and not stop_nightly():
             done["venues"] += aipaper.venues_pass(con, client, limit=venues, deadline=end, report=report)["asked"]
+        if now() < end and not stop_nightly():
+            done["hugging_face"] += aifacts.hf_pass(con, client, limit=venues, deadline=end, report=report)["asked"]
         if now() < end and not t.interrupted:
             sleep(min(REST_S, max(1.0, end - now())))
