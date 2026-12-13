@@ -193,3 +193,13 @@ def test_a_journal_reference_the_vocabulary_does_not_know():
         assert (v.venue, v.year, v.status) == (venue, year, "published"), ref
     # A first piece that names no journal: the whole reference.
     assert aipaper.from_text("", "Maier, Schmidt and Lee, unpublished").venue == "Maier, Schmidt and Lee, unpublished"
+
+
+def test_the_venues_pass_reads_the_authors_words_again_first(tmp_path):
+    con = db.open_db(tmp_path / "cs.db")
+    db.save_article(con, {"id": "doi:10.48550/arxiv.9", "doi": "10.48550/arxiv.9", "title": "T"})
+    con.execute("INSERT INTO arxiv_record (article_id, arxiv_id, journal_ref, fetched_at) VALUES "
+                "('doi:10.48550/arxiv.9', '9', 'In2021 International Joint Conference on Neural Networks', 0)")
+    aipaper.save(con, "doi:10.48550/arxiv.9", aipaper.Venue("In2021 International", "", None, "published", "journal_ref"))
+    aipaper.venues_pass(con, Venues(tmp_path, {}), report=lambda m: None)
+    assert con.execute("SELECT venue, year FROM ai_venue").fetchone()[:] == ("IJCNN", 2021)

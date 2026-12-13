@@ -414,6 +414,13 @@ def venues_pass(con: sqlite3.Connection, client: Client, *, limit: int = 500, de
                 report=print) -> dict[str, int]:
     """`oscr arxiv venues`: ask Crossref and DBLP about the papers that are due."""
     counts = {"asked": 0, "published": 0, "accepted": 0, "none": 0}
+    # What the authors wrote is read again first (no request): a better reading of the references
+    # reaches the papers read before it.
+    for (article_id,) in con.execute("SELECT x.article_id FROM arxiv_record x LEFT JOIN ai_venue v ON "
+                                     "v.article_id = x.article_id WHERE v.source IS NULL OR v.source NOT IN "
+                                     "('crossref', 'dblp')").fetchall():
+        from_record(con, article_id)
+    con.commit()
     for article_id in due(con, limit):
         if deadline is not None and time.time() >= deadline:
             break

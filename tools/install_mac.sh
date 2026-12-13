@@ -50,7 +50,8 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
     echo "$task removed. Its data stays on the external disk."
     exit 0
   fi
-  CS=$(grep "^OSCR_CS_HOME=" $SETTINGS 2>/dev/null | tail -1 | cut -d= -f2)
+  # `|| true`: with no such line, grep's failure would end the script silently (set -e, pipefail).
+  CS=$(grep "^OSCR_CS_HOME=" $SETTINGS 2>/dev/null | tail -1 | cut -d= -f2 || true)
   CS=${CS:-/Volumes/Expansion/OSCR-heavy/cs}
   if [[ ! -d ${CS:h} ]]; then
     echo "${CS:h} is not there: plug the external disk in, then run this again."
@@ -59,7 +60,7 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
   mkdir -p $CS $AGENTS $LOGS
   new=$(mktemp)
   # The main checkout (the first worktree): its nightly lock is the one to wait for.
-  MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+  MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}' || true)
   sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" -e "s|@MAIN@|${MAIN:-$ROOT}|g" \
     "$HERE/$task.plist" > $new
   plutil -lint -s $new
