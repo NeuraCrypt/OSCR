@@ -5,3 +5,8 @@
 -- text's presence included, so those reads never touch the text (catalog.script_lots, the counts of
 -- catalog_data and paperpage).
 CREATE INDEX IF NOT EXISTS file_facts ON file(repo, kind, path, language, size, lines, digest, truncated, note, text IS NULL);
+
+-- The papers in scope (catalog.IN_SCOPE): the export counts and selects them a few dozen times
+-- (catalog.figures, catalog.IN_SCOPE_IDS, entities.PAGES_SQL), each time a scan of the whole table,
+-- 14 s each. This index holds what those reads use, so each is a scan of the index alone.
+CREATE INDEX IF NOT EXISTS article_scope ON article(withdrawn, on_topic, scanned_at, id, status, type, has_fulltext, code_on_request);

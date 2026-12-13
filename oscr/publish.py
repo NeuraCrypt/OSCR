@@ -413,6 +413,16 @@ def _deploy(step: list[str], website: Path, env: dict, *, until: float | None = 
     raise RuntimeError(f"{' '.join(step[:4])}: {DEPLOY_ATTEMPTS} tries")
 
 
+_STAGE = re.compile(r"(Completed in|built in|page\(s\)|^data:|^\S+ \d+(\.\d+)? ?(ms|s|min)$)", re.I)
+
+
+def _build_report(out: str, seconds: float) -> str:
+    """The build's time and its stages' own (astro's "Completed in", "N page(s) built in"): the log
+    says where its minutes went."""
+    stages = [line.strip() for line in (out or "").splitlines() if _STAGE.search(line.strip())][-12:]
+    return f"npm run build: {seconds / 60:.1f} min" + "".join(f"\n  {s[:160]}" for s in stages)
+
+
 #: The digests of the built site as it was last put online (`deploy_cloudflare`), beside dist/.
 DEPLOYED = ".oscr-deployed.json"
 
@@ -493,7 +503,10 @@ def deploy_cloudflare(catalog: Path, project: str, website: Path = WEBSITE, lots
             if digests is not None:
                 (website / DEPLOYED).write_text(json.dumps(digests))
         else:
+            began = time.monotonic()
             r = _run_once(step, website, env, until=until)
+            if step[:3] == ["npm", "run", "build"]:
+                print(_build_report(r.stdout, time.monotonic() - began), flush=True)
         output = r.stdout
         if step[:2] == ["npm", "ci"]:
             (website / "node_modules" / INSTALLED_LOCK).write_text(lock)

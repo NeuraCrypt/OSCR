@@ -634,7 +634,7 @@ the Worker for nothing.
   (`publish.unchanged_bulk`, `data/public/.hf_sent.json`); the site, the small tables and the script
   lots stay nightly. The export logs each phase with its time and peak memory.
 - **The export reads no script text it already knows** (2026-12-13): the facts of every file come
-  from the index `file_facts` (migration 0012, never the 21 GB of text); what a text gives (masked,
+  from the index `file_facts` (migration 0012 with `article_scope`, never the 21 GB of text); what a text gives (masked,
   an unreadable character, its SWHID) is kept by digest in the lot store (`text_fact`, keyed by
   `catalog.TEXT_RULE`: a change of the masking reads them all again); a text is read only when its
   lot is written (`scriptlots.LazyEntry`, its `stamp`). The blocks reuse the export's SWHIDs.
