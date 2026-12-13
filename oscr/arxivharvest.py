@@ -187,6 +187,53 @@ def _add(total: harvest.Tally, t: harvest.Tally) -> None:
 
 
 # --------------------------------------------------------------------------------------------
+# The backfill (phase 7): the papers before the first pass, month by month, back to `back_to`
+# --------------------------------------------------------------------------------------------
+
+def _month_before(ym: str) -> str:
+    y, m = (int(x) for x in ym.split("-"))
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def _month_end(ym: str) -> str:
+    y, m = (int(x) for x in ym.split("-"))
+    nxt = date(y + (m == 12), 1 if m == 12 else m + 1, 1)
+    return (nxt - timedelta(days=1)).isoformat()
+
+
+def backfill(con, client: Client, categories: Iterable[str], opts: harvest.Options, *, back_to: str = "2025-01",
+             deadline: float | None = None, sources: Path | None = None, report: Callable[[str], None] = print,
+             should_stop: Callable[[], bool] | None = None, months: int | None = None) -> dict[str, int]:
+    """Walk back month by month (arXiv's datestamp, the day a paper last changed), from this month to
+    `back_to` (YYYY-MM: 2025 first, the owner's order, then older when `back_to` is moved back). One
+    cursor per category, `arxiv-backfill:<category>`, the month done last: an interrupted month is
+    read again. A paper already read is skipped at no cost (`already_read`). Returns what was done."""
+    done = {"months": 0, "articles": 0, "with_code": 0}
+    for category in categories:
+        key = f"arxiv-backfill:{category}"
+        while months is None or done["months"] < months:
+            last = db.cursor(con, key, "")
+            month = _month_before(last) if last else date.today().strftime("%Y-%m")
+            if month < back_to:
+                break
+            if (deadline is not None and time.time() >= deadline) or (should_stop is not None and should_stop()):
+                return done
+            report(f"arXiv backfill {category} {month}")
+            t = scan_many(con, client, arxiv.list_records(client, category, f"{month}-01", _month_end(month)), opts,
+                          deadline=deadline, sources=sources, report=report, should_stop=should_stop)
+            done["articles"] += t.articles
+            done["with_code"] += t.with_code
+            if t.interrupted:
+                return done
+            db.set_cursor(con, key, month)
+            db.log_event(con, "arxiv_backfill", category=category, month=month, articles=t.articles,
+                         with_code=t.with_code, errors=t.errors)
+            con.commit()
+            done["months"] += 1
+    return done
+
+
+# --------------------------------------------------------------------------------------------
 # The daily window (phase 4)
 # --------------------------------------------------------------------------------------------
 
@@ -216,7 +263,7 @@ def _lock_watch(locked: Callable[[], bool]) -> Callable[[], bool]:
 
 
 def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Options, *,
-               until: str = "14:00", initial_days: int = 7, venues: int = 500,
+               until: str = "14:00", initial_days: int = 7, venues: int = 500, back_to: str = "2025-01",
                sources: Path | None = None, report: Callable[[str], None] = print,
                locked: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep,
                now: Callable[[], float] = time.time) -> dict[str, int]:
@@ -235,7 +282,8 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         locked = watchdog.locked
     stop_nightly = _lock_watch(locked)
     categories = list(categories)
-    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "pwc_checked": 0, "waits": 0}
+    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "backfill_articles": 0,
+            "pwc_checked": 0, "waits": 0}
     while True:
         end = _clock_today(until, now())
         if now() >= end:
@@ -256,10 +304,14 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         if now() < end and not stop_nightly():
             done["hugging_face"] += aifacts.hf_pass(con, client, limit=venues, deadline=end, report=report)["asked"]
         if now() < end and not t.interrupted:
-            # The hour before the next pass checks Papers with Code's frozen links (oscr/pwc.py), then
-            # rests for what is left of it.
+            # The hour before the next pass goes to the older papers (the backfill, back to `back_to`),
+            # then to Papers with Code's frozen links (oscr/pwc.py), then rests for what is left of it.
             rest_end = min(end, now() + REST_S)
             if not stop_nightly():
+                b = backfill(con, client, categories, opts, back_to=back_to, deadline=rest_end, sources=sources,
+                             report=report, should_stop=stop_nightly)
+                done["backfill_articles"] += b["articles"]
+            if now() < rest_end and not stop_nightly():
                 done["pwc_checked"] += pwc.check(con, limit=100_000, deadline=rest_end, report=report)["checked"]
             if now() < rest_end:
                 sleep(max(1.0, rest_end - now()))

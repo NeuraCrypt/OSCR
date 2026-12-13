@@ -341,3 +341,29 @@ def test_without_the_external_disk_the_day_does_nothing(tmp_path, monkeypatch, c
     missing = tmp_path / "Volumes" / "Expansion" / "cs"
     assert cli.main(["--db", str(missing / "oscr_cs.db"), "--cache", str(tmp_path / "c"), "arxiv", "run"]) == 0
     assert not missing.exists() and "not there" in capsys.readouterr().out
+
+
+def test_the_backfill_walks_back_month_by_month_and_resumes(tmp_path):
+    from datetime import date
+    client = FakeClient(tmp_path, html={"2501.01234v2": (FIX / "page.html").read_text()},
+                        eprints={"2512.00001v1": eprint()})
+    opts = options(tmp_path)
+    con = db.open_db(opts.db)
+    this_month = date.today().strftime("%Y-%m")
+    previous = arxivharvest._month_before(this_month)
+    done = arxivharvest.backfill(con, client, ["cs.LG"], opts, back_to=previous, sources=tmp_path / "src",
+                                 report=lambda m: None)
+    assert done["months"] == 2 and done["articles"] >= 3
+    assert db.cursor(con, "arxiv-backfill:cs.LG") == previous
+    froms = [json.loads(u.split("?", 1)[1]) for u in client.asked if u.startswith(arxiv.OAI) and "ListRecords" in u]
+    assert {(f["from"], f["until"]) for f in froms if "from" in f} == {
+        (f"{this_month}-01", arxivharvest._month_end(this_month)), (f"{previous}-01", arxivharvest._month_end(previous))}
+    # Done back to its month: nothing more; moved back one month, one more month.
+    assert arxivharvest.backfill(con, client, ["cs.LG"], opts, back_to=previous, report=lambda m: None)["months"] == 0
+    older = arxivharvest._month_before(previous)
+    assert arxivharvest.backfill(con, client, ["cs.LG"], opts, back_to=older, report=lambda m: None)["months"] == 1
+
+
+def test_month_arithmetic():
+    assert arxivharvest._month_before("2025-01") == "2024-12" and arxivharvest._month_before("2025-03") == "2025-02"
+    assert arxivharvest._month_end("2024-02") == "2024-02-29" and arxivharvest._month_end("2025-12") == "2025-12-31"

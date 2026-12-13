@@ -137,7 +137,7 @@ paper in `ai_fact`, out of the public database until phase 8.
   configuration files, a fixed random seed in the code, tests, a license. The score counts them.
 - Left for later: the code lineage (forks and reuse between papers).
 
-## Phase 7, first part: Papers with Code's frozen links, checked again
+## Phase 7: the backfill, and Papers with Code's frozen links checked again
 
 `oscr/pwc.py`, migration `0016_pwc.sql`, tests `tests/test_pwc.py`.
 
@@ -150,7 +150,13 @@ paper in `ai_fact`, out of the public database until phase 8.
 - `oscr arxiv pwc-check` checks each repository once with `git ls-remote`, like the harvest: no
   GitHub API request, so no quota. One repository a second, official links first. A network failure
   is never written as "gone". Checked again after 90 days.
-- In `oscr arxiv run`, the hour after each pass checks these links instead of resting.
+- In `oscr arxiv run`, the hour after each pass goes first to the backfill (below), then to these
+  links, then to rest.
+- **The backfill** (`arxivharvest.backfill`, `oscr arxiv backfill`): the papers before the first
+  pass, month by month, from this month back to `--back-to` (`OSCR_CS_BACK_TO`, 2025-01 by default:
+  the owner's order, 2025 first; move it back for the older years). The month is arXiv's datestamp,
+  the day a paper last changed. One cursor per category (`arxiv-backfill:<category>`); an
+  interrupted month is read again; a paper already read costs nothing.
 - `oscr arxiv pwc-stats` gives, per year of the paper, the links checked, alive and gone, official
   links apart. This is the first public figure of the plan; publishing it is the owner's step.
 - `pwc_link` stays out of the public database.

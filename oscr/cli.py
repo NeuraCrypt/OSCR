@@ -299,7 +299,14 @@ def _arxiv(con, client: Client, opts, a) -> None:
     if a.action == "run":
         print(arxivharvest.run_window(
             con, client, [c.strip() for c in a.categories.split(",") if c.strip()], opts, until=a.until,
-            initial_days=a.days, venues=a.max or 500, sources=sources, report=lambda m: print(m, flush=True)))
+            initial_days=a.days, venues=a.max or 500, back_to=a.back_to, sources=sources,
+            report=lambda m: print(m, flush=True)))
+        return
+    if a.action == "backfill":
+        deadline = time.time() + a.hours * 3600 if a.hours else None
+        print(arxivharvest.backfill(con, client, [c.strip() for c in a.categories.split(",") if c.strip()], opts,
+                                    back_to=a.back_to, deadline=deadline, sources=sources,
+                                    report=lambda m: print(m, flush=True)))
         return
     if a.action in ("pwc-import", "pwc-check", "pwc-stats"):
         from . import pwc
@@ -386,12 +393,14 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--back-to", type=int, default=2000, help="the oldest year to walk back to")
 
     ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
-    ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run", "pwc-import", "pwc-check", "pwc-stats"],
+    ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run", "backfill", "pwc-import", "pwc-check",
+                                       "pwc-stats"],
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
                          "sets: arXiv's set names, to check the categories; venues: where the papers "
                          "were published, from Crossref and DBLP (--max papers, 500 by default); run: "
                          "passes and venues until --until, waiting while the nightly publication runs "
-                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist); pwc-import: "
+                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist); backfill: the "
+                         "older papers, month by month back to --back-to; pwc-import: "
                          "Papers with Code's frozen links (Hugging Face, or --file); pwc-check: their "
                          "repositories, by git ls-remote (--max, 1,000 by default); pwc-stats: the figures "
                          "per year (oscr/pwc.py)")
@@ -401,6 +410,8 @@ def main(argv: list[str] | None = None) -> int:
     ax.add_argument("--days", type=int, default=7, help="first pass: how many days back")
     ax.add_argument("--max", type=int, default=None, help="at most this many papers per category")
     ax.add_argument("--hours", type=float, default=0, help="stop after this many hours (0: no limit)")
+    ax.add_argument("--back-to", dest="back_to", default=cfg.get("OSCR_CS_BACK_TO", "2025-01"),
+                    help="backfill and run: the oldest month (YYYY-MM) to walk back to (2025 first)")
     ax.add_argument("--file", default="", help="pwc-import: a local Parquet, JSON or JSON-lines file")
     ax.add_argument("--until", default=cfg.get("OSCR_CS_UNTIL", "14:00"),
                     help="run: the local time the day's work ends (14:00, the owner's window 08:00-14:00)")
