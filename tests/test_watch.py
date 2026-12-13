@@ -319,3 +319,21 @@ def test_an_unchanged_bulk_table_does_not_leave_again(tmp_path):
     assert sorted(p.name for p in folder.iterdir()) == ["README.md", "alignments.jsonl", "articles.csv", "repositories.csv"]
     (out / "scripts.jsonl").write_text("{}\n")
     assert publish.unchanged_bulk(out, "user/dataset") == {"oscr_public.db"}
+
+
+def test_the_deployment_says_what_changed_since_the_last_one(tmp_path):
+    from oscr import publish
+    dist = tmp_path / "dist"
+    (dist / "paper").mkdir(parents=True)
+    (dist / "scripts").mkdir()
+    (dist / "paper" / "a.html").write_text("a")
+    (dist / "scripts" / "00.json").write_text("{}")
+    assert "unknown" in publish._changes_report(tmp_path, publish._site_digests(dist))
+    first = publish._site_digests(dist)
+    assert set(first) == {"paper/a.html"}
+    (tmp_path / publish.DEPLOYED).write_text(__import__("json").dumps(first))
+    assert "nothing but" in publish._changes_report(tmp_path, publish._site_digests(dist))
+    (dist / "paper" / "a.html").write_text("b" * 2_000_000)
+    (dist / "index.html").write_text("x")
+    said = publish._changes_report(tmp_path, publish._site_digests(dist))
+    assert said.startswith("changed since the last deployment: paper 1 files 2 MB") and "(top) 1 files" in said

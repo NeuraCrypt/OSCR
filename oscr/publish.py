@@ -413,6 +413,42 @@ def _deploy(step: list[str], website: Path, env: dict, *, until: float | None = 
     raise RuntimeError(f"{' '.join(step[:4])}: {DEPLOY_ATTEMPTS} tries")
 
 
+#: The digests of the built site as it was last put online (`deploy_cloudflare`), beside dist/.
+DEPLOYED = ".oscr-deployed.json"
+
+
+def _site_digests(dist: Path) -> dict[str, str]:
+    """{path: sha1} of every built file but the script lots (frozen, linked from the lot store)."""
+    out: dict[str, str] = {}
+    for p in dist.rglob("*"):
+        rel = p.relative_to(dist).as_posix()
+        if rel.startswith("scripts/") or not p.is_file():
+            continue
+        out[rel] = hashlib.sha1(p.read_bytes()).hexdigest()
+    return out
+
+
+def _changes_report(website: Path, now: dict[str, str]) -> str:
+    """What changed since the site was last put online, by top folder, files and megabytes: the
+    deployment's time is these bytes at the upload's speed, so the log says where they come from."""
+    try:
+        before = json.loads((website / DEPLOYED).read_text())
+    except (OSError, ValueError):
+        return "changed since the last deployment: unknown (no record of it yet)"
+    dist = website / "dist"
+    by: dict[str, list[int]] = {}
+    for rel, digest in now.items():
+        if before.get(rel) != digest:
+            top = rel.split("/", 1)[0] if "/" in rel else "(top)"
+            n = by.setdefault(top, [0, 0])
+            n[0] += 1
+            n[1] += (dist / rel).stat().st_size
+    if not by:
+        return "changed since the last deployment: nothing but the script lots"
+    parts = [f"{top} {n} files {b / 1e6:.0f} MB" for top, (n, b) in sorted(by.items(), key=lambda x: -x[1][1])]
+    return "changed since the last deployment: " + ", ".join(parts)
+
+
 def deploy_cloudflare(catalog: Path, project: str, website: Path = WEBSITE, lots: Any = None,
                       until: float | None = None) -> str:
     """Rebuild the website from the public catalogue (`catalog`, generated in public
@@ -447,7 +483,15 @@ def deploy_cloudflare(catalog: Path, project: str, website: Path = WEBSITE, lots
             from . import scriptlots
             scriptlots.link_into(lots, website / "dist" / "scripts")
         if step[:2] == ["npx", "wrangler"]:
+            digests: dict[str, str] | None = None
+            try:
+                digests = _site_digests(website / "dist")
+                print(_changes_report(website, digests), flush=True)
+            except OSError as e:
+                print(f"changed since the last deployment: not measured ({e})", flush=True)
             r = _deploy(step, website, env, until=until)
+            if digests is not None:
+                (website / DEPLOYED).write_text(json.dumps(digests))
         else:
             r = _run_once(step, website, env, until=until)
         output = r.stdout
