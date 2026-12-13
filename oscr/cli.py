@@ -296,6 +296,11 @@ def _arxiv(con, client: Client, opts, a) -> None:
     sources = Path(opts.cache) / "arxiv-src"
     # The classification reads the harvested categories from the environment (aipaper.classify).
     os.environ["OSCR_ARXIV_CATEGORIES"] = a.categories
+    if a.action == "run":
+        print(arxivharvest.run_window(
+            con, client, [c.strip() for c in a.categories.split(",") if c.strip()], opts, until=a.until,
+            initial_days=a.days, venues=a.max or 500, sources=sources, report=lambda m: print(m, flush=True)))
+        return
     if a.action == "venues":
         deadline = time.time() + a.hours * 3600 if a.hours else None
         aipaper.venues_pass(con, client, limit=a.max or 500, deadline=deadline,
@@ -370,16 +375,20 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--back-to", type=int, default=2000, help="the oldest year to walk back to")
 
     ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
-    ax.add_argument("action", choices=["pass", "read", "sets", "venues"],
+    ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run"],
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
                          "sets: arXiv's set names, to check the categories; venues: where the papers "
-                         "were published, from Crossref and DBLP (--max papers, 500 by default)")
+                         "were published, from Crossref and DBLP (--max papers, 500 by default); run: "
+                         "passes and venues until --until, waiting while the nightly publication runs "
+                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist)")
     ax.add_argument("ids", nargs="*", help="arXiv ids, for read (2501.01234)")
     ax.add_argument("--categories", default=cfg.get("OSCR_ARXIV_CATEGORIES", ",".join(arxiv.WAVE_1)),
                     help="comma-separated arXiv categories (default: the first wave, the core of AI)")
     ax.add_argument("--days", type=int, default=7, help="first pass: how many days back")
     ax.add_argument("--max", type=int, default=None, help="at most this many papers per category")
     ax.add_argument("--hours", type=float, default=0, help="stop after this many hours (0: no limit)")
+    ax.add_argument("--until", default=cfg.get("OSCR_CS_UNTIL", "14:00"),
+                    help="run: the local time the day's work ends (14:00, the owner's window 08:00-14:00)")
 
     d = sp.add_parser("doi", help="scan papers known by their DOI")
     d.add_argument("dois", nargs="*")
@@ -656,6 +665,11 @@ def main(argv: list[str] | None = None) -> int:
         dashboard.serve(Path(a.db), a.port)
         return 0
     opts = _options(a)
+    if a.command == "arxiv" and a.action == "run" and not Path(a.db).parent.is_dir():
+        # launchd's 08:00 start with the external disk unplugged: never make /Volumes/Expansion/... on
+        # the internal disk (the owner's rule: only the external disk grows).
+        print(f"{Path(a.db).parent} is not there (the external disk is not mounted?): nothing done")
+        return 0
     con = db.open_db(opts.db)
     # Arret propre pour TOUTES les commandes (launchd envoie SIGTERM) : exit 0 fait tourner le
     # finally ci-dessous (commit + checkpoint WAL + fermeture), puis on ecrit un fichier "ready".

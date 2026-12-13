@@ -269,3 +269,75 @@ def test_the_texts_are_read_ahead_in_order_and_each_page_once(tmp_path):
     assert not any("2512.00002" in u for u in pages)
     assert len(pages) == len(set(pages)) and any("2501.01234v2" in u for u in pages)
     assert (tmp_path / "src" / "2512.00001v1").exists()
+
+
+# ── the daily window (phase 4) ───────────────────────────────────────────
+
+class Clock:
+    def __init__(self, start: float):
+        self.t = start
+        self.slept: list[float] = []
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, s: float) -> None:
+        self.slept.append(s)
+        self.t += s
+
+
+def at(hhmm: str) -> float:
+    import datetime as dt
+    h, m = map(int, hhmm.split(":"))
+    return dt.datetime.now().replace(hour=h, minute=m, second=0, microsecond=0).timestamp()
+
+
+def test_the_window_waits_for_the_nightly_then_works_and_rests_until_its_end(tmp_path, monkeypatch):
+    client = FakeClient(tmp_path, html={"2501.01234v2": (FIX / "page.html").read_text()},
+                        eprints={"2512.00001v1": eprint()})
+    opts = options(tmp_path)
+    con = db.open_db(opts.db)
+    clock = Clock(at("08:00"))
+    # The nightly runs until 08:20.
+    locked = lambda: clock.now() < at("08:20")
+    done = arxivharvest.run_window(con, client, ["cs.LG"], opts, until="14:00", sources=tmp_path / "src",
+                                   report=lambda m: None, locked=locked, sleep=clock.sleep, now=clock.now)
+    # 3 papers in the first pass; the withdrawn one is logged again at each later pass.
+    assert done["waits"] == 2 and done["passes"] >= 2 and done["articles"] == 3 + (done["passes"] - 1)
+    assert clock.now() >= at("14:00")
+    # Every rest is at most an hour, and no pass starts after 14:00.
+    assert all(s <= arxivharvest.REST_S for s in clock.slept)
+
+
+def test_the_window_does_nothing_after_its_end(tmp_path):
+    client = FakeClient(tmp_path)
+    opts = options(tmp_path)
+    con = db.open_db(opts.db)
+    clock = Clock(at("15:00"))
+    done = arxivharvest.run_window(con, client, ["cs.LG"], opts, until="14:00", report=lambda m: None,
+                                   locked=lambda: False, sleep=clock.sleep, now=clock.now)
+    assert done["passes"] == 0 and client.asked == []
+
+
+def test_a_pass_stops_when_the_nightly_starts(tmp_path):
+    client = FakeClient(tmp_path, html={"2501.01234v2": (FIX / "page.html").read_text()})
+    opts = options(tmp_path)
+    con = db.open_db(opts.db)
+    t = arxivharvest.run_pass(con, client, ["cs.LG"], opts, report=lambda m: None, should_stop=lambda: True)
+    assert t.interrupted and t.articles == 0
+    assert db.cursor(con, "arxiv:cs.LG") == ""
+
+
+def test_the_launchd_task_starts_at_8_on_its_own_database():
+    import plistlib
+    d = plistlib.loads((Path(__file__).parents[1] / "tools" / "org.oscr.cs-harvester.plist").read_bytes())
+    assert d["StartCalendarInterval"] == {"Hour": 8, "Minute": 0} and "KeepAlive" not in d
+    args = d["ProgramArguments"]
+    assert args[args.index("--db") + 1] == "@CS@/oscr_cs.db" and args[-2:] == ["arxiv", "run"]
+
+
+def test_without_the_external_disk_the_day_does_nothing(tmp_path, monkeypatch, capsys):
+    from oscr import cli
+    missing = tmp_path / "Volumes" / "Expansion" / "cs"
+    assert cli.main(["--db", str(missing / "oscr_cs.db"), "--cache", str(tmp_path / "c"), "arxiv", "run"]) == 0
+    assert not missing.exists() and "not there" in capsys.readouterr().out

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The AI and computer science HARVESTER (`oscr arxiv run`, docs/AI_HARVESTER.md), every day from
+  08:00 to 14:00 (the Mac's time, Chicago): the owner's window (2026-12-13), so the external disk is
+  not worked around the clock. It waits while the nightly publication runs, and stops by itself at
+  14:00 (OSCR_CS_UNTIL in the settings).
+  Template: the installer's cs option replaces @ROOT@, @LOGS@ and @CS@.
+
+  Its own database, cache and clones live on the external disk (@CS@, /Volumes/Expansion/OSCR-heavy/cs
+  by default, OSCR_CS_HOME); the neuroscience database is never opened by it.
+
+  GitHub: the same token as the neuroscience harvester, asked every 2.5 s at most, and 3,000 requests
+  of each hour left to the other one (net.QuotaLedger, OSCR_CS_GITHUB_INTERVAL, OSCR_CS_GITHUB_RESERVE).
+
+  If the Mac sleeps at 08:00, launchd starts it on wake-up; after 14:00 it ends at once.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.oscr.cs-harvester</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>@ROOT@/.venv/bin/python</string>
+    <string>-m</string>
+    <string>oscr</string>
+    <string>--db</string>
+    <string>@CS@/oscr_cs.db</string>
+    <string>--cache</string>
+    <string>@CS@/cache</string>
+    <string>--clones</string>
+    <string>@CS@/clones</string>
+    <string>--no-records</string>
+    <string>arxiv</string>
+    <string>run</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@ROOT@</string>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>8</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>LowPriorityBackgroundIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>15</integer>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@LOGS@/cs-harvester.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOGS@/cs-harvester.log</string>
+</dict>
+</plist>

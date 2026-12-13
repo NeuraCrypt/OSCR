@@ -98,6 +98,21 @@ tests `tests/test_quota_ledger.py`.
 - Left for later, since the two parts above take most of the waiting away: a job queue per stage
   and GraphQL for several repositories in one request.
 
+## Phase 4: the daily task on the external disk
+
+- **`oscr arxiv run`** (`arxivharvest.run_window`): the day's work, until `--until` (14:00 local
+  time by default, `OSCR_CS_UNTIL`). While the nightly publication holds its lock
+  (`data/state/nightly.lock`), it waits 10 minutes at a time. Otherwise it runs one pass over the
+  categories, then asks Crossref and DBLP about up to 500 papers, then rests an hour, and starts
+  again. A pass stops at 14:00 and as soon as the nightly starts (the lock is looked at once a
+  minute). Started after 14:00, it ends at once.
+- **The launchd task** `org.oscr.cs-harvester` (`tools/org.oscr.cs-harvester.plist`): every day at
+  08:00, at low priority, its database, cache and clones in `/Volumes/Expansion/OSCR-heavy/cs/`
+  (`OSCR_CS_HOME`), its log in `~/Library/Logs/oscr/cs-harvester.log`. It is installed apart, only
+  when asked: `tools/install_mac.sh --cs` (and `--cs-uninstall`).
+- **Without the external disk**, `oscr arxiv run` does nothing and creates no folder: a folder
+  `/Volumes/Expansion/...` made on the internal disk would fill it.
+
 ## Trying it on the Mac (without touching the neuroscience database)
 
 ```sh

@@ -18,7 +18,8 @@ def test_the_harvesters_entry_points_are_unchanged():
     assert root["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == ["oscr"]
     assert root["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
     assert "workspace" not in root.get("tool", {}).get("uv", {})  # cli/ is not a member: `uv sync` never installs it
-    for plist in ("org.oscr.harvester.plist", "org.oscr.nightly.plist", "org.oscr.jobs.plist", "org.oscr.dashboard.plist"):
+    for plist in ("org.oscr.harvester.plist", "org.oscr.nightly.plist", "org.oscr.jobs.plist", "org.oscr.dashboard.plist",
+                  "org.oscr.cs-harvester.plist"):
         text = (ROOT / "tools" / plist).read_text()
         assert "<string>@ROOT@/.venv/bin/python</string>\n    <string>-m</string>\n    <string>oscr</string>" in text, plist
 

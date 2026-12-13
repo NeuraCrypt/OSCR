@@ -5,6 +5,7 @@
 #   tools/install_mac.sh              install (or update) and start
 #   tools/install_mac.sh --uninstall  remove everything (the data stays)
 #   tools/install_mac.sh --wake       wake the Mac at 04:05 every day (asks for the password once)
+#   tools/install_mac.sh --cs         add the AI harvester (08:00-14:00, its database on the external disk)
 #
 # Three launchd tasks:
 #   org.oscr.harvester  the harvester, continuously and at low priority
@@ -22,6 +23,8 @@ LOGS=~/Library/Logs/oscr
 DOMAIN=gui/$(id -u)
 SETTINGS=~/.config/oscr/settings
 TASKS=(org.oscr.harvester org.oscr.dashboard org.oscr.nightly org.oscr.jobs)
+# --uninstall removes the AI harvester too (installed apart, with --cs).
+ALL_TASKS=($TASKS org.oscr.cs-harvester)
 
 remove() {
   for task in "$@"; do
@@ -38,8 +41,40 @@ if [[ ${1:-} == --wake ]]; then
   exit 0
 fi
 
+# The AI and computer science harvester (docs/AI_HARVESTER.md): its own task, every day 08:00-14:00,
+# its database on the external disk. Installed only when asked; `--cs-uninstall` removes it.
+if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
+  task=org.oscr.cs-harvester
+  if [[ $1 == --cs-uninstall ]]; then
+    remove $task
+    echo "$task removed. Its data stays on the external disk."
+    exit 0
+  fi
+  CS=$(grep "^OSCR_CS_HOME=" $SETTINGS 2>/dev/null | tail -1 | cut -d= -f2)
+  CS=${CS:-/Volumes/Expansion/OSCR-heavy/cs}
+  if [[ ! -d ${CS:h} ]]; then
+    echo "${CS:h} is not there: plug the external disk in, then run this again."
+    exit 1
+  fi
+  mkdir -p $CS $AGENTS $LOGS
+  new=$(mktemp)
+  sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" "$HERE/$task.plist" > $new
+  plutil -lint -s $new
+  mv $new $AGENTS/$task.plist
+  chmod 644 $AGENTS/$task.plist
+  launchctl bootout $DOMAIN/$task 2>/dev/null || true
+  for attempt in 1 2 3 4 5; do
+    launchctl bootstrap $DOMAIN $AGENTS/$task.plist 2>/dev/null && break
+    sleep 1
+  done
+  launchctl print $DOMAIN/$task >/dev/null || { echo "  ✗ $task did not load"; exit 1; }
+  echo "Installed: $task, every day from 08:00 to 14:00, database $CS/oscr_cs.db"
+  echo "  Log: tail -f $LOGS/cs-harvester.log"
+  exit 0
+fi
+
 if [[ ${1:-} == --uninstall ]]; then
-  remove $TASKS
+  remove $ALL_TASKS
   echo "Tasks removed. The data stays in $ROOT/data."
   exit 0
 fi

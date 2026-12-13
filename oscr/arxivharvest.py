@@ -19,7 +19,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import aipaper, db, harvest
@@ -114,12 +114,15 @@ def _ahead(client: Client, papers: Iterator[arxiv.ArxivArticle], sources: Path |
 
 def scan_many(con, client: Client, papers: Iterable[arxiv.ArxivArticle], opts: harvest.Options, *,
               deadline: float | None = None, sources: Path | None = None,
-              report: Callable[[str], None] = print, prefetch: int = PREFETCH) -> harvest.Tally:
+              report: Callable[[str], None] = print, prefetch: int = PREFETCH,
+              should_stop: Callable[[], bool] | None = None) -> harvest.Tally:
+    """`should_stop`: asked before each paper; True interrupts the pass like the deadline (the
+    nightly publication started, `run_window`)."""
     tally = harvest.Tally()
     queue = _ahead(client, _to_read(con, papers), sources, prefetch)
     try:
         for art in queue:
-            if deadline is not None and time.time() >= deadline:
+            if (deadline is not None and time.time() >= deadline) or (should_stop is not None and should_stop()):
                 tally.interrupted = True
                 break
             try:
@@ -146,7 +149,8 @@ def scan_many(con, client: Client, papers: Iterable[arxiv.ArxivArticle], opts: h
 
 def run_pass(con, client: Client, categories: Iterable[str], opts: harvest.Options, *,
              initial_days: int = 7, maximum: int | None = None, deadline: float | None = None,
-             sources: Path | None = None, report: Callable[[str], None] = print) -> harvest.Tally:
+             sources: Path | None = None, report: Callable[[str], None] = print,
+             should_stop: Callable[[], bool] | None = None) -> harvest.Tally:
     """The incremental pass over arXiv's categories, from each one's cursor to today."""
     today = date.today().isoformat()
     total = harvest.Tally()
@@ -156,7 +160,7 @@ def run_pass(con, client: Client, categories: Iterable[str], opts: harvest.Optio
         since = (date.fromisoformat(since) - timedelta(days=1)).isoformat()
         report(f"arXiv {category} from {since} to {today}")
         t = scan_many(con, client, arxiv.list_records(client, category, since, maximum=maximum), opts,
-                      deadline=deadline, sources=sources, report=report)
+                      deadline=deadline, sources=sources, report=report, should_stop=should_stop)
         if not t.interrupted:
             db.set_cursor(con, key, today)
         db.log_event(con, "arxiv_pass", category=category, since=since, articles=t.articles,
@@ -176,3 +180,72 @@ def _add(total: harvest.Tally, t: harvest.Tally) -> None:
     total.interrupted = total.interrupted or t.interrupted
     for k, v in t.statuses.items():
         total.statuses[k] = total.statuses.get(k, 0) + v
+
+
+# --------------------------------------------------------------------------------------------
+# The daily window (phase 4)
+# --------------------------------------------------------------------------------------------
+
+#: After a pass that reached today, the next one waits this long: arXiv updates its sets once a day.
+REST_S = 3600.0
+#: While the nightly publication runs, the window is checked again after this long.
+NIGHTLY_WAIT_S = 600.0
+#: The nightly's lock is looked at most this often during a pass.
+LOCK_CHECK_S = 60.0
+
+
+def _clock_today(hhmm: str, now: float) -> float:
+    h, m = (int(x) for x in hhmm.split(":"))
+    return datetime.fromtimestamp(now).replace(hour=h, minute=m, second=0, microsecond=0).timestamp()
+
+
+def _lock_watch(locked: Callable[[], bool]) -> Callable[[], bool]:
+    """`locked`, asked at most every LOCK_CHECK_S seconds."""
+    last = {"at": 0.0, "value": False}
+
+    def ask() -> bool:
+        now = time.monotonic()
+        if now - last["at"] >= LOCK_CHECK_S:
+            last["at"], last["value"] = now, locked()
+        return last["value"]
+    return ask
+
+
+def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Options, *,
+               until: str = "14:00", initial_days: int = 7, venues: int = 500,
+               sources: Path | None = None, report: Callable[[str], None] = print,
+               locked: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep,
+               now: Callable[[], float] = time.time) -> dict[str, int]:
+    """`oscr arxiv run`: the AI harvester's day, started by launchd at 08:00 and ended at `until`
+    (local time, the Mac's: Chicago). The owner's rules: the external disk is not worked around the
+    clock, and the nightly publication comes first.
+
+    Until `until`: while the nightly publication holds its lock, wait; otherwise one pass over the
+    categories (interrupted at `until` or when the nightly starts), then the published venues of up to
+    `venues` papers (Crossref, DBLP), then rest an hour. Returns what was done."""
+    from . import aipaper
+    if locked is None:
+        from . import watchdog
+        locked = watchdog.locked
+    stop_nightly = _lock_watch(locked)
+    categories = list(categories)
+    done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "waits": 0}
+    while True:
+        end = _clock_today(until, now())
+        if now() >= end:
+            report(f"arXiv window closed at {until}: {done}")
+            return done
+        if locked():
+            done["waits"] += 1
+            report("the nightly publication is running: the AI harvester waits")
+            sleep(min(NIGHTLY_WAIT_S, max(1.0, end - now())))
+            continue
+        t = run_pass(con, client, categories, opts, initial_days=initial_days, deadline=end,
+                     sources=sources, report=report, should_stop=stop_nightly)
+        done["passes"] += 1
+        done["articles"] += t.articles
+        done["with_code"] += t.with_code
+        if now() < end and not stop_nightly():
+            done["venues"] += aipaper.venues_pass(con, client, limit=venues, deadline=end, report=report)["asked"]
+        if now() < end and not t.interrupted:
+            sleep(min(REST_S, max(1.0, end - now())))
