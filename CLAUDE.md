@@ -628,6 +628,11 @@ the Worker for nothing.
   `org.oscr.openalex`, and `org.oscr.cloudflare-d1` if the owner ever makes one: without it,
   the search's push goes through wrangler's own login, like the deployment. The sign-in's
   secrets are Cloudflare secrets.
+- **The bulk copies are weekly** (2026-12-13, to make the nightly fast): `scripts.jsonl` and
+  `oscr_public.db` (29 GB) are rebuilt only every `OSCR_HEAVY_EVERY_DAYS` (7) days
+  (`catalog.heavy_due`), and leave for Hugging Face only when they changed since they last left
+  (`publish.unchanged_bulk`, `data/public/.hf_sent.json`); the site, the small tables and the script
+  lots stay nightly. The export logs each phase with its time and peak memory.
 - The search's databases get the day's changes every night once `OSCR_D1_PUSH=remote` is in
   the settings (`oscr nightly`, within `OSCR_D1_BUDGET`, 80,000 rows by default).
 - Commits: one per phase, on a dedicated branch; no other commit without being asked.

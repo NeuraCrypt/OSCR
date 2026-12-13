@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -685,8 +686,46 @@ def alignment_lots(con: sqlite3.Connection, blocks: dict[tuple[str, int], str] |
     return lots
 
 
+#: The bulk copies (`scripts.jsonl`, `oscr_public.db`, 29 GB on 2026-12-13) are rebuilt this often by
+#: the nightly (`OSCR_HEAVY_EVERY_DAYS`): rebuilding them took 80 min of each night's export and sending
+#: them to the private Hugging Face dataset two hours more, for a dataset nobody reads each day.
+HEAVY_EVERY_DAYS = 7.0
+
+
+def heavy_due(folder: Path, heavy: Path | None, every_days: float | None, now: float | None = None) -> bool:
+    """Whether the bulk copies are rebuilt tonight: always when `every_days` is None (a hand-run export),
+    else when one is missing or was built `every_days` ago or more (six hours of slack, so that a night
+    that starts late does not push the next rebuild a whole period away)."""
+    if every_days is None:
+        return True
+    now = time.time() if now is None else now
+    for name in ("scripts.jsonl", "oscr_public.db"):
+        path = (heavy if heavy is not None else folder) / name
+        if not path.exists() or now - path.stat().st_mtime >= every_days * 86400 - 6 * 3600:
+            return True
+    return False
+
+
+class _Phases:
+    """The export's phases in the night's log, each with its time and the process's peak memory, so
+    that a slow or killed night says where it was (until 2026-12-13 the log said nothing for the
+    first three hours of an export)."""
+
+    def __init__(self) -> None:
+        self.began = self.last = time.time()
+
+    def __call__(self, name: str) -> None:
+        import resource
+        now = time.time()
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_gb = peak / (1 << 30) if sys.platform == "darwin" else peak / (1 << 20)
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} export (+{(now - self.began) / 60:.1f} min): {name}, "
+              f"{(now - self.last) / 60:.1f} min, peak memory {peak_gb:.1f} GB", flush=True)
+        self.last = now
+
+
 def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mirror: Path | None = None,
-             lots: Any = None, heavy: Path | None = None) -> Path:
+             lots: Any = None, heavy: Path | None = None, heavy_every: float | None = None) -> Path:
     """Write the catalogue, its lots, its tables and the public database, and, when
     asked, the mirror of the republishable scripts. Returns the path of catalog.json.
 
@@ -694,15 +733,20 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
     nightly's is on the external disk (`scriptlots.site_store`); by default `folder/scripts`, its table
     beside it. A lot already written is not written again (`oscr/scriptlots.py`). `heavy`: a folder
     for `scripts.jsonl` and `oscr_public.db` (gigabytes, rewritten each night), linked from `folder`;
-    `folder` by default."""
+    `folder` by default. `heavy_every`: rebuild those two only every so many days (`heavy_due`); None,
+    every time."""
     from . import scriptlots
+    phase = _Phases()
+    rebuild_heavy = heavy_due(folder, heavy, heavy_every)
     folder.mkdir(parents=True, exist_ok=True)
     # Spotlight would index the tens of GB written here every night (oscr_public.db's build copy
     # included): the marker asks it not to.
     (folder / ".metadata_never_index").touch()
     d = catalog_data(con)
     d["public"] = public
+    phase("catalogue data")
     scripts = script_lots(con, public)
+    phase("scripts read")
     # The block identifiers (oscr/blocks.py): recorded, then written on each match. A failure leaves
     # the matches without them, never the night without its publication.
     from . import blocks
@@ -713,11 +757,13 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
         print(f"block identifiers: not recorded tonight ({e})", flush=True)
         block_ids = {}
     alignments = alignment_lots(con, block_ids)
+    phase("block identifiers and alignments")
     # The scripts' text (keyed by sha256, deduplicated) into lots that keep their files for good.
     store = lots if lots is not None else scriptlots.Store(folder / "scripts", folder / "scripts-index.db")
     store.adopt(None)
     place, said = store.update(_digest_texts(scripts), remove=hidden_digests(con, public))
     print(said, flush=True)
+    phase("script lots")
     _place_texts(scripts, place)
     if lots is not None and (folder / "scripts").is_dir() and not (folder / "scripts").is_symlink() \
             and (folder / "scripts").resolve() != store.lots.resolve():
@@ -732,7 +778,10 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
             old.unlink()
         for n, content in content_lots.items():
             (folder / name / f"{n:02d}.json").write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")))
-    _scripts_jsonl(scripts, _heavy_place(folder, heavy, "scripts.jsonl"))
+    phase("script facts and alignment lots")
+    if rebuild_heavy:
+        _scripts_jsonl(scripts, _heavy_place(folder, heavy, "scripts.jsonl"))
+        phase("scripts.jsonl")
     if mirror is not None:
         _mirror(con, scripts, mirror)
     _alignments_jsonl(con, alignments, folder / "alignments.jsonl")
@@ -741,11 +790,22 @@ def generate(con: sqlite3.Connection, folder: Path, *, public: bool = False, mir
         # then the sections of each paper's page, papers/NN.json (Phase 4).
         from . import entities, paperpage
         entities.generate(con, folder, d["articles"])
+        phase("entities and DOI lookup")
         paperpage.generate(con, folder, d["articles"])
+        phase("paper pages")
     (folder / "catalog.json").write_text(json.dumps(d, ensure_ascii=False, indent=1))
     _articles_csv(con, folder / "articles.csv")
     _repositories_csv(con, folder / "repositories.csv")
-    public_db(con, _heavy_place(folder, heavy, "oscr_public.db"))
+    phase("catalog.json and the CSV tables")
+    if rebuild_heavy:
+        public_db(con, _heavy_place(folder, heavy, "oscr_public.db"))
+        phase("public database")
+    else:
+        kept = _heavy_place(folder, heavy, "oscr_public.db")
+        print(f"bulk copies (scripts.jsonl, oscr_public.db) kept from "
+              f"{time.strftime('%Y-%m-%d', time.localtime(kept.stat().st_mtime))}: rebuilt every "
+              f"{heavy_every:g} days", flush=True)
+        _heavy_place(folder, heavy, "scripts.jsonl")
     return folder / "catalog.json"
 
 

@@ -83,13 +83,47 @@ Updated on {date} by the OSCR harvester, https://github.com/NeuraCrypt/OSCR
 """
 
 
-def prepare(site: Path, mirror: Path | None) -> Path:
+#: The tables of gigabytes, rebuilt only every few days (catalog.heavy_due): sent only when they
+#: changed since they last left (`SENT`), not every night (2 hours a night until 2026-12-13).
+BULK = ("scripts.jsonl", "oscr_public.db")
+#: Beside the catalogue: what each bulk table was (size, modification time) when it last left, by dataset.
+SENT = ".hf_sent.json"
+
+
+def _stamp(path: Path) -> list[int]:
+    st = path.stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _sent(site: Path) -> dict[str, dict[str, list[int]]]:
+    try:
+        data = json.loads((site / SENT).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def unchanged_bulk(site: Path, dataset: str) -> set[str]:
+    """The bulk tables that are exactly as they were when they last left for `dataset`."""
+    before = _sent(site).get(dataset, {})
+    return {name for name in BULK if (site / name).exists() and before.get(name) == _stamp(site / name)}
+
+
+def _remember_sent(site: Path, dataset: str) -> None:
+    data = _sent(site)
+    data[dataset] = {name: _stamp(site / name) for name in BULK if (site / name).exists()}
+    (site / SENT).write_text(json.dumps(data))
+
+
+def prepare(site: Path, mirror: Path | None, skip: set[str] | frozenset[str] = frozenset()) -> Path:
     """The folder exactly as it will leave: a LINK to each table, not a copy (until 2026-11-07 the
     21.7 GB of tables were copied into a temporary folder of the internal disk every night). The
-    upload reads through a link to a file (`upload_folder` keeps what `Path.is_file()` says)."""
+    upload reads through a link to a file (`upload_folder` keeps what `Path.is_file()` says). The
+    tables in `skip` stay out: the dataset keeps the copy it has (`upload_folder` deletes nothing
+    it is not told to)."""
     d = Path(tempfile.mkdtemp(prefix="hf_"))
     for name in TABLES:
-        if (site / name).exists():
+        if name not in skip and (site / name).exists():
             (d / name).symlink_to((site / name).resolve())
     if mirror is not None and mirror.exists():
         shutil.copytree(mirror, d / "scripts")
@@ -104,10 +138,13 @@ def publish_hf(site: Path, dataset: str, *, mirror: Path | None = None, dry_run:
     state = site / "catalog.json"
     if not state.exists() or not json.loads(state.read_text()).get("public"):
         raise SystemExit(f"{site} was not generated in public mode: run `oscr --public --out {site} export` first.")
-    folder = prepare(site, mirror)
+    kept = unchanged_bulk(site, dataset)
+    folder = prepare(site, mirror, kept)
     files = sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
     size = sum((folder / f).stat().st_size for f in files)
     summary = f"{len(files)} files, {size / 1e6:.1f} MB → huggingface.co/datasets/{dataset}"
+    if kept:
+        summary += f" ({', '.join(sorted(kept))} unchanged, kept as they are online)"
     if dry_run:
         return f"(dry run, nothing sent) {summary}, prepared folder: {folder}"
     try:
@@ -132,6 +169,7 @@ def publish_hf(site: Path, dataset: str, *, mirror: Path | None = None, dry_run:
             keep_only_head(api, dataset)
             retry.call(upload, "Hugging Face upload")
         freed = retry.call(lambda: keep_only_head(api, dataset), "Hugging Face history")
+        _remember_sent(site, dataset)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return summary + (f", {freed / 1e9:.1f} GB of earlier nights freed" if freed else "")

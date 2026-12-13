@@ -2,7 +2,9 @@
 survives outages without concluding anything while they last, and shares the database
 with the dashboard and the nightly publication."""
 import io
+import os
 import sqlite3
+import time
 import zipfile
 
 import httpx
@@ -284,3 +286,36 @@ def test_nothing_is_deleted_when_the_current_night_is_not_recognized(monkeypatch
     hub.stored = [f for f in hub.stored if f.file_oid != "cur"]
     assert publish.keep_only_head(hub, "u/dataset") == 0
     assert "delete" not in hub.calls and len(hub.stored) == 2
+
+
+def test_the_bulk_copies_are_rebuilt_only_when_due(tmp_path):
+    con = db.open_db(tmp_path / "b.db")
+    out, heavy = tmp_path / "out", tmp_path / "heavy"
+    catalog.generate(con, out, public=True, heavy=heavy, heavy_every=7)
+    built = {n: (heavy / n).stat().st_mtime_ns for n in ("scripts.jsonl", "oscr_public.db")}
+    assert (out / "oscr_public.db").is_symlink() and (out / "scripts.jsonl").is_symlink()
+    catalog.generate(con, out, public=True, heavy=heavy, heavy_every=7)
+    assert {n: (heavy / n).stat().st_mtime_ns for n in built} == built, "a day later: kept as they are"
+    old = time.time() - 7 * 86400
+    os.utime(heavy / "oscr_public.db", (old, old))
+    assert catalog.heavy_due(out, heavy, 7)
+    catalog.generate(con, out, public=True, heavy=heavy, heavy_every=7)
+    assert (heavy / "oscr_public.db").stat().st_mtime > old, "a week later: rebuilt"
+    assert catalog.heavy_due(out, heavy, None), "a hand-run export always rebuilds them"
+    assert catalog.heavy_due(out, heavy, 0), "0 days: every night"
+
+
+def test_an_unchanged_bulk_table_does_not_leave_again(tmp_path):
+    con = db.open_db(tmp_path / "b.db")
+    out = tmp_path / "out"
+    catalog.generate(con, out, public=True)
+    assert publish.unchanged_bulk(out, "user/dataset") == set()
+    publish._remember_sent(out, "user/dataset")
+    assert publish.unchanged_bulk(out, "user/dataset") == {"scripts.jsonl", "oscr_public.db"}
+    assert publish.unchanged_bulk(out, "user/other") == set(), "kept by dataset"
+    said = publish.publish_hf(out, "user/dataset", dry_run=True)
+    assert "unchanged, kept as they are online" in said
+    folder = publish.prepare(out, None, publish.unchanged_bulk(out, "user/dataset"))
+    assert sorted(p.name for p in folder.iterdir()) == ["README.md", "alignments.jsonl", "articles.csv", "repositories.csv"]
+    (out / "scripts.jsonl").write_text("{}\n")
+    assert publish.unchanged_bulk(out, "user/dataset") == {"oscr_public.db"}

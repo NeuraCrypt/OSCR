@@ -134,6 +134,16 @@ def _forge(con: Any, client: Any, cfg: dict[str, str], out: Path, say: Callable[
     return errors
 
 
+def _heavy_every(cfg: dict[str, str]) -> float:
+    """`OSCR_HEAVY_EVERY_DAYS`: how often the bulk copies are rebuilt and sent (catalog.HEAVY_EVERY_DAYS
+    by default; 0 or less, every night)."""
+    try:
+        days = float(cfg.get("OSCR_HEAVY_EVERY_DAYS", "") or catalog.HEAVY_EVERY_DAYS)
+    except ValueError:
+        days = catalog.HEAVY_EVERY_DAYS
+    return max(days, 0.0)
+
+
 def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, cloudflare: str,
         resume: bool = False) -> int:
     def say(message: str) -> None:
@@ -229,7 +239,8 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
                 if (adopted := lots.adopt(publish.WEBSITE / "public" / "scripts")):
                     say(f"script lots: the {adopted} lots online are kept as they are, in {lots.lots}")
                 heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
-                say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy)}")
+                every = _heavy_every(cfg)
+                say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")
         except NightTooLong as e:
             raise too_long(e) from e
     # Nothing leaves when the catalogue is empty or shrank by half: every upload below replaces
