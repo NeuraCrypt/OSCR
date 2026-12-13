@@ -229,7 +229,12 @@ def _extract_scripts(d: Path, files: list[str]) -> list[dict[str, Any]]:
 
 
 def verify_git(link: Link, article: dict[str, Any] | None, folder: Path,
-               client: Client | None = None, *, with_contents: bool = True) -> dict[str, Any]:
+               client: Client | None = None, *, with_contents: bool = True,
+               known_commit: str = "") -> dict[str, Any]:
+    """`known_commit`: the commit whose files, license and README are already stored. When the
+    repository's HEAD is still that commit, nothing is cloned: only its being alive (and its stars)
+    is written, and the stored files stay as they are. A rescan of an unchanged repository then costs
+    one `ls-remote` instead of a clone and a checkout."""
     url = link.git_url
     record: dict[str, Any] = {"state": "unverified"}
     try:
@@ -246,6 +251,10 @@ def verify_git(link: Link, article: dict[str, Any] | None, folder: Path,
     record.update(state="alive", commit_id=sha)
     if not sha:
         record.update(n_files=0, n_scripts=0, error="empty repository")
+        return record
+    if known_commit and sha == known_commit:
+        if client is not None and link.host == "github.com" and os.environ.get("GITHUB_TOKEN"):
+            record.update(_github_api(client, link))
         return record
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -614,12 +623,13 @@ def swh_archived(client: Client, origin_url: str) -> int | None:
 
 
 def verify(client: Client, link: Link, article: dict[str, Any] | None, clones_folder: Path,
-           *, swh: bool = True, with_contents: bool = True) -> dict[str, Any]:
+           *, swh: bool = True, with_contents: bool = True, known_commit: str = "") -> dict[str, Any]:
     """Route to the right verification for the host. With `with_contents`, the
     record also carries `_contents`: the text of the scripts, for the `file`
-    table."""
+    table. `known_commit`: see verify_git."""
     if link.is_git_repo:
-        record = verify_git(link, article, clones_folder, client, with_contents=with_contents)
+        record = verify_git(link, article, clones_folder, client, with_contents=with_contents,
+                            known_commit=known_commit)
         if swh and record.get("state") in ("alive", "dead"):
             record["swh_archived"] = swh_archived(client, link.git_url)
         return record

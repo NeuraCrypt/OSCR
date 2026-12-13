@@ -202,8 +202,9 @@ def _should_verify(role: str, kind: str) -> bool:
 def verify_article(con: sqlite3.Connection, client: Client, article_id: str, opts: Options) -> int:
     a = dict(con.execute("SELECT doi, title FROM article WHERE id = ?", (article_id,)).fetchone())
     done = 0
-    rows = con.execute("SELECT l.*, r.verified_at, r.state FROM link l JOIN repository r "
-                       "ON r.repo = l.repo WHERE l.article_id = ?", (article_id,)).fetchall()
+    rows = con.execute("SELECT l.*, r.verified_at, r.state, r.commit_id AS stored_commit, r.scripts_read "
+                       "FROM link l JOIN repository r ON r.repo = l.repo WHERE l.article_id = ?",
+                       (article_id,)).fetchall()
     for l in rows:
         if not _should_verify(l["role"], l["kind"]):
             continue
@@ -214,7 +215,7 @@ def verify_article(con: sqlite3.Connection, client: Client, article_id: str, opt
             if link is None:
                 link = links.Link(l["url"], l["repo"], l["host"], l["kind"],
                                   identifier=l["repo"].split("/", 1)[-1])
-            db.save_repository(con, l["repo"], _verify_one(client, link, a, opts))
+            db.save_repository(con, l["repo"], _verify_one(client, link, a, opts, _known_commit(l, opts)))
             con.commit()      # before the next network call (see scan_article)
             done += 1
         # The Zenodo record names the GitHub repository the archive comes from: it is
@@ -240,10 +241,11 @@ def verify_article(con: sqlite3.Connection, client: Client, article_id: str, opt
                                               ensure_ascii=False)))
                 con.execute("INSERT OR IGNORE INTO repository (repo, url, host, kind) VALUES (?,?,?,?)",
                             (source_link.repo, source_link.url, source_link.host, source_link.kind))
-            ds = con.execute("SELECT verified_at, state FROM repository WHERE repo = ?",
-                             (source_link.repo,)).fetchone()
+            ds = con.execute("SELECT verified_at, state, commit_id AS stored_commit, scripts_read FROM repository "
+                             "WHERE repo = ?", (source_link.repo,)).fetchone()
             if not _fresh(ds, opts):
-                db.save_repository(con, source_link.repo, _verify_one(client, source_link, a, opts))
+                db.save_repository(con, source_link.repo,
+                                   _verify_one(client, source_link, a, opts, _known_commit(ds, opts)))
                 done += 1
         con.commit()
     return done
@@ -256,9 +258,20 @@ def _fresh(row: sqlite3.Row | None, opts: Options) -> bool:
                 and row["state"] not in ("unreachable", "unverified"))
 
 
-def _verify_one(client: Client, link: links.Link, article: dict[str, Any], opts: Options) -> dict[str, Any]:
+def _known_commit(row: sqlite3.Row | None, opts: Options) -> str:
+    """The commit whose files are already stored, so an unchanged repository is not cloned again
+    (repos.verify_git): only a repository alive at its last check, whose scripts were read then
+    (`scripts_read` is set by a verification with contents)."""
+    if row is None or row["state"] != "alive" or row["scripts_read"] is None or not opts.contents:
+        return ""
+    return row["stored_commit"] or ""
+
+
+def _verify_one(client: Client, link: links.Link, article: dict[str, Any], opts: Options,
+                known_commit: str = "") -> dict[str, Any]:
     try:
-        return repos.verify(client, link, article, opts.clones, swh=opts.swh, with_contents=opts.contents)
+        return repos.verify(client, link, article, opts.clones, swh=opts.swh, with_contents=opts.contents,
+                            known_commit=known_commit)
     except Exception as e:  # a failed verification must not kill the pass
         return {"state": "unreachable", "error": f"{type(e).__name__}: {e}"[:300]}
 

@@ -16,7 +16,9 @@ last one ended, since arXiv updates its sets after its evening announcement.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -54,37 +56,91 @@ def scan(con, client: Client, art: arxiv.ArxivArticle, opts: harvest.Options, *,
     return harvest.scan_article(con, client, art, opts, xml=xml, tally=tally)
 
 
-def scan_many(con, client: Client, papers: Iterable[arxiv.ArxivArticle], opts: harvest.Options, *,
-              deadline: float | None = None, sources: Path | None = None,
-              report: Callable[[str], None] = print) -> harvest.Tally:
-    tally = harvest.Tally()
+#: How many papers ahead the reading thread fetches arXiv's pages and sources.
+PREFETCH = 3
+
+
+def _to_read(con, papers: Iterable[arxiv.ArxivArticle]) -> Iterator[arxiv.ArxivArticle]:
+    """The papers to scan: once each (a paper listed in several categories comes once per category),
+    never a version already read. Runs in the main thread (the database is its own)."""
     seen: set[str] = set()
     for art in papers:
-        if deadline is not None and time.time() >= deadline:
-            tally.interrupted = True
-            break
-        # A paper listed in several of the categories comes once per category.
         if art.arxiv_id in seen or (not art.deleted and already_read(con, art)):
             seen.add(art.arxiv_id)
             continue
         seen.add(art.arxiv_id)
-        try:
-            status = scan(con, client, art, opts, tally=tally, sources=sources)
-        except Outage:
-            con.rollback()
-            raise
-        except Exception as e:
-            tally.errors += 1
-            db.log_event(con, "article_error", article=art.id, error=f"{type(e).__name__}: {e}")
-            con.commit()
-            report(f"  ! {art.arxiv_id}: {type(e).__name__}: {e}")
-            continue
-        tally.articles += 1
-        tally.statuses[status] = tally.statuses.get(status, 0) + 1
-        if status.startswith("code_"):
-            tally.with_code += 1
-        if tally.articles % 25 == 0:
-            report(f"  … {tally}")
+        yield art
+
+
+def _warm(client: Client, art: arxiv.ArxivArticle, sources: Path | None) -> None:
+    """Fetch a paper's page or source into the cache, so its scan finds them there. A failure is
+    left for the scan, which raises or logs it as it always did."""
+    try:
+        arxiv.fulltext(client, art, sources=sources)
+    except Exception:
+        pass  # the scan meets the same error and reports it
+
+
+def _ahead(client: Client, papers: Iterator[arxiv.ArxivArticle], sources: Path | None,
+           depth: int) -> Iterator[arxiv.ArxivArticle]:
+    """Yield the papers in order while one thread reads the next `depth` papers' texts from arXiv.
+
+    The scan of a paper spends most of its time elsewhere (git clones, GitHub, Crossref, Software
+    Heritage), and arXiv's three seconds between two requests used to add to it. Now they overlap.
+    The client's clock is shared by both threads, so arXiv still sees one request every 3 seconds.
+    The scan waits for its own paper's fetch to finish, so the same page is never asked twice."""
+    if depth <= 0 or client.cache is None or sources is None:
+        # Without the cache and the sources folder, what the thread read would be read again.
+        yield from papers
+        return
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="arxiv-ahead")
+    window: deque = deque()
+    try:
+        for art in papers:
+            window.append((art, None if art.deleted else pool.submit(_warm, client, art, sources)))
+            if len(window) > depth:
+                first, fut = window.popleft()
+                if fut is not None:
+                    fut.result()
+                yield first
+        while window:
+            first, fut = window.popleft()
+            if fut is not None:
+                fut.result()
+            yield first
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def scan_many(con, client: Client, papers: Iterable[arxiv.ArxivArticle], opts: harvest.Options, *,
+              deadline: float | None = None, sources: Path | None = None,
+              report: Callable[[str], None] = print, prefetch: int = PREFETCH) -> harvest.Tally:
+    tally = harvest.Tally()
+    queue = _ahead(client, _to_read(con, papers), sources, prefetch)
+    try:
+        for art in queue:
+            if deadline is not None and time.time() >= deadline:
+                tally.interrupted = True
+                break
+            try:
+                status = scan(con, client, art, opts, tally=tally, sources=sources)
+            except Outage:
+                con.rollback()
+                raise
+            except Exception as e:
+                tally.errors += 1
+                db.log_event(con, "article_error", article=art.id, error=f"{type(e).__name__}: {e}")
+                con.commit()
+                report(f"  ! {art.arxiv_id}: {type(e).__name__}: {e}")
+                continue
+            tally.articles += 1
+            tally.statuses[status] = tally.statuses.get(status, 0) + 1
+            if status.startswith("code_"):
+                tally.with_code += 1
+            if tally.articles % 25 == 0:
+                report(f"  … {tally}")
+    finally:
+        queue.close()
     return tally
 
 

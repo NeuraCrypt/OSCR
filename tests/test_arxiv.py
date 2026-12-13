@@ -254,3 +254,18 @@ def test_the_public_database_never_holds_arxivs_raw_record():
 ])
 def test_author_strings(raw, expected):
     assert [(a.given, a.family) for a in arxiv.split_authors(raw)] == expected
+
+
+def test_the_texts_are_read_ahead_in_order_and_each_page_once(tmp_path):
+    client = FakeClient(tmp_path, html={"2501.01234v2": (FIX / "page.html").read_text()},
+                        eprints={"2512.00001v1": eprint()})
+    papers = list(arxiv.list_records(client, "cs.LG", "2026-12-01"))
+    client.asked.clear()
+    order = [a.arxiv_id for a in arxivharvest._ahead(client, iter(papers), tmp_path / "src", 2)]
+    assert order == [p.arxiv_id for p in papers]
+    # The withdrawn paper is not fetched; the others once each (the real client then answers the
+    # scan from its cache: a web page is kept forever, an e-print in the sources folder).
+    pages = [u for u in client.asked if "/html/" in u or "e-print" in u]
+    assert not any("2512.00002" in u for u in pages)
+    assert len(pages) == len(set(pages)) and any("2501.01234v2" in u for u in pages)
+    assert (tmp_path / "src" / "2512.00001v1").exists()

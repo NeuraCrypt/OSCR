@@ -83,8 +83,20 @@ tests `tests/test_quota_ledger.py`.
 - **ETag.** A GitHub answer kept in the cache keeps its ETag. When the copy is past its time, it is
   asked again with `If-None-Match`; GitHub answers 304 when nothing changed, and a 304 does not count
   against the quota. Both harvesters gain this.
-- Still to come in phase 3: the job queue per stage, the queues per host, skipping the files already
-  read (same git blob), and GraphQL for several repositories in one request.
+
+## Phase 3, second part: less waiting, less cloning
+
+- **Reading ahead** (`arxivharvest._ahead`, `PREFETCH` = 3). While the main thread scans a paper
+  (git clones, GitHub, Crossref, Software Heritage), a second thread fetches the web page or the
+  source of the next 3 papers. The two threads share the client's clock, so arXiv still sees one
+  request every 3 seconds. A scan waits for its own paper's fetch, so a page is never asked twice.
+  The database stays in the main thread. Without a cache or a sources folder, nothing is read ahead.
+- **An unchanged repository is not cloned again** (`repos.verify_git(known_commit=)`,
+  `harvest._known_commit`). When a repository is checked again, `git ls-remote` gives its latest
+  commit. When it is the commit whose files are already stored, nothing is cloned: only "alive" and
+  the commit are written, and the stored files, license and README stay. Both harvesters gain this.
+- Left for later, since the two parts above take most of the waiting away: a job queue per stage
+  and GraphQL for several repositories in one request.
 
 ## Trying it on the Mac (without touching the neuroscience database)
 
