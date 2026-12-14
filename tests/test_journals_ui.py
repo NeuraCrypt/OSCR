@@ -67,3 +67,51 @@ def test_j6_open_fonts_only():
     assert set(fonts) <= {"Lora", "Source Sans Pro"}
     copied = re.search(r"const FONTS = \[(.*?)\];", _text("build.js"), re.S).group(1)
     assert all(f.startswith(("Lora-", "SourceSansPro-")) for f in re.findall(r"'([^']+)'", copied))
+
+
+# ------------------------------------------------------------------- phase 3: the structured review page
+
+
+def test_the_review_page_uses_elements_form_components():
+    build = _text("build.js")
+    for component in ("eds-c-fieldset", "eds-c-radio", "eds-c-textarea", "eds-c-checkbox", "eds-c-error-message",
+                      "eds-c-button"):
+        assert f"'{component}'" in build
+    theme = _text("theme.scss")
+    for component in ("eds-c-form", "eds-c-fieldset", "eds-c-radio", "eds-c-checkbox"):
+        assert f"components/{component}/index" in theme
+
+
+def test_the_review_script_writes_text_never_markup():
+    js = _text("review.js")
+    assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
+    assert "eval(" not in js and "new Function" not in js
+    # One request at most: the dossier named in the address, from this site only.
+    assert js.count("fetch(") == 1 and "url.origin !== location.origin" in js
+    # No browser dialog (the page asks twice on itself before erasing).
+    assert not re.search(r"\b(?:alert|confirm|prompt)\(", js)
+
+
+def test_the_machine_reading_is_shown_only_after_the_answer():
+    js = _text("review.js")
+    assert "$('machine').hidden = !a.answer;" in js
+    # The values the machine read are part of its reading: they are written only in machine().
+    show = js[js.index("function show("):js.index("function machine(")]
+    assert "c.paper.says +" not in show and "c.code.sets" not in show and "c.code.others" not in show
+    # An answer needs a written justification of the dossier's minimum length.
+    assert "justification_min_words" in js and "words(text) < min" in js
+
+
+def test_the_example_dossier_is_marked_as_invented():
+    d = json.loads(_text("demo-dossier.json"))
+    assert d["format"] == "oscr-journals-dossier-1" and d["demo"] is True
+    assert "(example)" in d["paper"]["title"] and d["paper"]["doi"].startswith("10.0000/")
+    assert all(set(c) >= {"id", "type", "setting", "question", "paper", "code", "machine"} for c in d["cards"])
+    assert all("finding" not in c for c in d["cards"])
+    assert "id=\"demo-banner\"" in _text("build.js")
+
+
+def test_the_page_score_is_the_python_score():
+    # review.js score() and oscr/dossier.py score() must give the same number for the same answers.
+    js = _text("review.js")
+    assert "c.type !== 'check'" in js and "Math.round(100 * yes / judged)" in js and "Math.round(100 * judged / total)" in js

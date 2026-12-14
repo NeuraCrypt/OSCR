@@ -7,7 +7,9 @@ keeps `science.css` (its own rule, unchanged).
 
 - `oscr/findings.py` (phase 1): the findings engine, rules only (`docs/CODE_REVIEW_FINDINGS.md`).
 - `oscr/secondread.py` (phase 2): a local model's second reading of the flagged findings.
-- `journals/ui/`: the interface.
+- `oscr/dossier.py` (phase 3): the review dossier of one paper, the cards a reviewer answers
+  (`oscr findings dossier --doi D --out dossier.json [--controls labelled.csv]`), its key apart, the score.
+- `journals/ui/`: the interface, with the structured review page (`review.html`, `review.js`).
 
 ## The interface: locked on 2026-12-14 (the owner's decision)
 
@@ -38,3 +40,26 @@ cd journals/ui && npm ci && npm run build      # dist/: site.css, the fonts, the
 
 The example pages (`index.html`, the journal's home; `report.html`, a code review report) carry a
 banner saying that every paper, name and number on them is invented.
+
+## The structured review page (phase 3)
+
+`review.html` shows one paper's dossier, one card at a time. A card asks one question about one setting
+(a filter, an epoch window, a threshold): the paper's own sentence on one side, the code's lines around the
+line the rules read on the other. The reviewer answers yes, no or "I cannot tell", and writes why (at least
+`rules.justification_min_words` words). Only then the page shows what the machine read (the rules' verdict,
+the values, the local model's answer); the first answer stays as it was, and a second thought is written
+apart. The time on each card is counted while it is on screen. Everything is saved in the browser
+(`localStorage`) until the end: the score from the answers, a signed assessment (`rules.assessment_words`),
+the problems the machine missed, the honour code, and a review file (`oscr-journals-review-1`) to download.
+
+- The dossier comes from `?dossier=<address on the same site>`, from a file the reviewer opens, or, with
+  neither, the invented example `demo-dossier.json` (marked as invented on the page).
+- The script writes every text of the dossier as text, never as markup, asks for nothing but the dossier,
+  and opens no browser dialog.
+- **Limit of the static pilot**: the dossier file holds the machine's reading, so a reviewer who reads the
+  file could see it before answering. The honour code covers the pilot; the served version (its own
+  Worker and database) will send the machine's reading of a card only after its answer is recorded.
+- **Control cards** come from other papers (hand-labelled findings): a careful reader may notice another
+  file path. Controls drawn from the same paper, once earlier reviews have settled them, will close this.
+- The score on the page counts every card; the editor's score (`dossier.score(d, answers, key)`) leaves
+  the control cards out, and `dossier.controls_passed` says how the reviewer did on them.

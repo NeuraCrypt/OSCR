@@ -1278,6 +1278,18 @@ def main(a) -> int:
         elif a.action == "measure":
             print(measure(a.csv))
             print(secondread.measure(out, a.csv))
+        elif a.action == "dossier":
+            from . import dossier
+            if len(a.doi) != 1:
+                raise SystemExit("dossier needs one --doi")
+            src = open_source(a.db)
+            try:
+                d, key = dossier.build(out, src, a.cache, a.doi[0], a.controls or None)
+            finally:
+                src.close()
+            target = a.out or f"data/review/dossiers/{re.sub(r'[^A-Za-z0-9._-]+', '_', a.doi[0])}.json"
+            p, k = dossier.write(d, key, target)
+            print(f"{len(d['cards'])} cards for {a.doi[0]}: {p} (the key, kept apart from the reviewer: {k})")
         elif a.action == "second-read":
             if a.now:
                 print("--now: the model runs outside 01:00-07:00 (rule D6), for a test", flush=True)

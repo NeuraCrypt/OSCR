@@ -16,6 +16,13 @@
 @import 'node_modules/@springernature/elements/components/eds-l-with-sidebar/index';
 @import 'node_modules/@springernature/elements/components/eds-l-cluster/index';
 @import 'node_modules/@springernature/elements/components/eds-c-badge/index';
+@import 'node_modules/@springernature/elements/components/eds-c-form/index';
+@import 'node_modules/@springernature/elements/components/eds-c-fieldset/index';
+@import 'node_modules/@springernature/elements/components/eds-c-radio/index';
+@import 'node_modules/@springernature/elements/components/eds-c-checkbox/index';
+@import 'node_modules/@springernature/elements/components/eds-c-label/index';
+@import 'node_modules/@springernature/elements/components/eds-c-hint/index';
+@import 'node_modules/@springernature/elements/components/eds-c-error-message/index';
 
 @font-face { font-family: 'Lora'; src: url('fonts/Lora-Regular.woff2') format('woff2'); font-display: swap; }
 @font-face { font-family: 'Lora'; src: url('fonts/Lora-Bold.woff2') format('woff2'); font-weight: bold; font-display: swap; }
@@ -57,3 +64,46 @@ h1, h2, h3, .eds-c-hero__title, .eds-c-card-composable__title { font-family: 'Lo
 main > .u-container { padding-top: 32px; padding-bottom: 56px; }
 .eds-c-header__container, .eds-c-header__nav-container, .eds-c-footer__container { max-width: 1200px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; box-sizing: border-box; }
 .eds-c-hero__metadata-list-text { font-weight: bold; }
+
+// The structured review page (review.html, phase 3).
+.review-demo { background: #fff7d6; border: 1px solid #e2c76b; padding: 6px 12px; margin-top: 16px; font-size: .875rem; }
+.review-paper { margin: 24px 0 8px; }
+.review-kicker { text-transform: none; font-size: .875rem; color: #555; margin: 0 0 4px; font-weight: bold; }
+.review-paper-title { font-size: 1.375rem; margin: 0 0 4px; }
+.review-hint { color: #555; font-size: .9375rem; }
+.review-file { text-decoration: underline; cursor: pointer; color: #073f8c; }
+.review-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; margin-top: 16px; }
+.review-card { border: 1px solid #dbdfe6; border-top: 4px solid #073f8c; padding: 20px 24px; }
+.review-setting { font-size: 1.75rem; margin: 0 0 4px; }
+.review-question { font-size: 1.125rem; margin: 0 0 16px; }
+[hidden] { display: none !important; }  // Elements' components set their own display; hidden must win
+.review-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 20px; }
+.review-pane { background: #f2f6fb; padding: 12px 16px; min-width: 0; }
+.review-pane h3 { font-size: 1rem; margin: 0 0 8px; }
+.review-value { font-weight: bold; margin: 0 0 8px; }
+.review-sentence { font-family: 'Lora', Georgia, serif; line-height: 1.6; margin: 0 0 8px; }
+.review-sentence mark { background: #ffe58a; padding: 0 2px; }
+.review-path { font-size: .875rem; color: #333; margin: 0 0 6px; word-break: break-all; }
+.review-lines { font-size: .8125rem; background: #fff; border: 1px solid #dbdfe6; margin: 0; padding: 6px 6px 6px 3.2em; overflow-x: auto; }
+.review-lines li { white-space: pre; color: #333; }
+.review-lines li::marker { color: #888; }
+.review-lines li.is-read { background: #ffe58a; font-weight: bold; color: #000; }
+.review-lines code { background: none; font-size: inherit; }
+.review-card .eds-c-fieldset__legend { font-weight: bold; font-size: 1.125rem; }
+.review-card .eds-c-form__field, .review-end .eds-c-form__field { margin-top: 16px; }
+.review-card textarea, .review-end textarea, .review-end input.eds-c-form__input { width: 100%; box-sizing: border-box; font: inherit; }
+.review-buttons { margin-top: 16px; gap: 12px; }
+.review-machine { border: 1px solid #dbdfe6; border-top: 4px solid #3d6fb4; padding: 16px 24px; margin-top: 16px; }
+.review-machine h3 { margin-top: 0; font-size: 1.125rem; }
+.review-side .panel h3 { margin-bottom: 4px; }
+.review-list { padding-left: 1.6em; margin: 8px 0; }
+.review-list li { margin: 2px 0; }
+.review-list li.is-current { font-weight: bold; }
+.review-jump { background: none; border: 0; padding: 2px 0; font: inherit; color: #073f8c; text-align: left; cursor: pointer; text-decoration: underline; }
+.review-list li.is-current .review-jump { color: #000; text-decoration: none; }
+.review-end { margin-top: 24px; }
+.review-score .score { margin: 8px 0; }
+.review-download { margin-left: 12px; }
+@media (max-width: 900px) {
+  .review-layout { grid-template-columns: minmax(0, 1fr); }
+}

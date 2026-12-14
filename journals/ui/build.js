@@ -18,7 +18,8 @@ const FONTS = ['Lora-Regular', 'Lora-Bold', 'Lora-Italic', 'Lora-BoldItalic', 'S
     else if (f.endsWith('.hbs')) H.registerPartial(f.replace('.hbs', ''), fs.readFileSync(p, 'utf8'));
   }
 })(path.join(EL, 'components'));
-const R = (name, data) => H.compile(H.partials[name])(data);
+// A partial used inside another template is compiled by Handlebars in place: take it as it is then.
+const R = (name, data) => { const p = H.partials[name]; return (typeof p === 'function' ? p : H.compile(p))(data); };
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'fonts'), { recursive: true });
@@ -44,9 +45,10 @@ const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: '
     { title: 'OSCR', items: [{ url: '#', text: 'Open Scientific Code Registry' }, { url: '#', text: 'Policies' }, { url: '#', text: 'Privacy' }] }] })
     // Elements' footer writes its owner's copyright: the journals' own pages carry OSCR's (J-5).
   .replace(/&copy; (\d{4}) Springer Nature/, '&copy; $1 Open Scientific Code Registry');
-const page = (title, body) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="site.css"></head><body>${sprite}
-<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>
-${header}<main>${body}</main>${footer}</body></html>`;
+const DEMO_NOTE = '<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>';
+const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="site.css"></head><body>${sprite}
+${opts.note === undefined ? DEMO_NOTE : opts.note}
+${header}<main>${body}</main>${footer}${opts.tail || ''}</body></html>`;
 const card = (label, title, summary, meta) => '<li>' + R('eds-c-card-with-metadata', { cardLabel: label, title: { headingLevel: '3', text: title, linkUrl: 'report.html' }, summary, metadata: meta }) + '</li>';
 
 const home = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
@@ -91,5 +93,67 @@ const report = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
 </aside></div></div>`;
 fs.writeFileSync(path.join(OUT, 'report.html'), page('Code review report (demonstration)', report));
 
+
+// The structured review page (phase 3): the reviewer answers the cards of one paper's dossier.
+// Elements' own form components (fieldset, radios, textarea, checkbox, hint, error message, buttons, status
+// message); review.js fills them, one card at a time. A real dossier comes from `oscr findings dossier`.
+const radio = (v) => ({ template: 'eds-c-radio', inputId: 'answer-' + v, name: 'answer', value: v,
+  label: { text: v, cssClass: 'eds-c-radio__label', emptySuffix: true } });
+const errorBox = (id) => `<div id="${id}" hidden>` + R('eds-c-error-message', { errorInputId: id, icon: '#eds-i-warning-filled-medium', text: 'ERRTEXT' })
+  .replace('ERRTEXT', `<span id="${id}-text"></span>`) + '</div>';
+const button = (text, opts = {}) => R('eds-c-button', Object.assign({ text, template: 'eds-c-buttonPlain' }, opts));
+const demoDossier = fs.readFileSync(path.join(__dirname, 'demo-dossier.json'), 'utf8');
+JSON.parse(demoDossier); // a broken example stops the build
+const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
+  breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: 'index.html', position: '1' }, { name: 'Structured review', url: '#', position: '2' }] },
+  title: { headingLevel: '1', text: 'Structured review' },
+  subtitle: 'One card at a time: read what the paper says and what the code does, answer, and say why in your own words. You see what the machine read only after your answer is recorded.' })
+ + `<div class="u-container">
+<div id="demo-banner" class="review-demo" hidden>This dossier is an example: the paper, the code and the findings are invented.</div>
+<div id="load-error" hidden>` + R('eds-c-status-message', { type: 'error', ariaLabel: 'error', svgTitle: 'Error', iconURL: '#eds-i-warning-filled-medium', id: 'load-error-text', message: '' }) + `</div>
+<div class="review-paper"><p class="review-kicker">The paper under review</p><h2 id="paper-title" class="review-paper-title"></h2>
+<p id="paper-meta" class="review-hint"></p><p><a id="paper-link" href="#" rel="noopener">Open the paper</a>
+<span class="review-open"> or <label for="open-file" class="review-file">open another dossier file</label><input id="open-file" type="file" accept=".json,application/json" class="u-visually-hidden"></span></p></div>
+<div id="review" class="review-layout" hidden><div>
+<form id="card-form" class="review-card" novalidate>
+<p id="card-count" class="review-kicker"></p><h2 id="card-setting" class="review-setting"></h2><p id="card-question" class="review-question"></p>
+<div class="review-compare"><section class="review-pane"><h3>The paper says</h3><div id="paper-side"></div></section>
+<section class="review-pane"><h3>The code does</h3><div id="code-side"></div></section></div>
+` + R('eds-c-fieldset', { legend: 'Your answer', inputs: ['yes', 'no', 'cannot_tell'].map(radio) })
+ + R('eds-c-textarea', { inputId: 'justification', name: 'justification', rows: 4, emptySuffix: true,
+    label: { text: 'Why? Say what you read in the paper and in the code', emptySuffix: true },
+    hint: { hintText: 'At least MIN words, in your own words. This is part of your signed review.' } })
+    .replace('MIN words', '<span id="min-words"></span> words')
+ + `<p id="justification-count" class="review-hint" aria-live="polite"></p>` + errorBox('answer-error')
+ + `<div class="eds-l-cluster review-buttons">` + button('Record my answer', { type: 'submit', id: 'record' }) + `</div></form>
+<div id="machine" class="review-machine" hidden><h3 id="machine-title" tabindex="-1">What the machine read</h3>`
+ + R('eds-c-status-message', { type: 'info', ariaLabel: 'machine', svgTitle: 'Information', iconURL: '#eds-i-info-filled-medium', id: 'machine-text', message: '' })
+ + `<p id="machine-yours" class="review-hint"></p>`
+ + R('eds-c-textarea', { inputId: 'after', name: 'after', rows: 2, label: { text: 'After seeing this, a second thought?' },
+    hint: { hintText: 'Your first answer stays recorded as it is. Say here if the machine\'s reading changes your view, and why.' } })
+ + `</div>
+<div class="eds-l-cluster review-buttons">` + button('Previous card', { type: 'button', id: 'prev', variant: 'secondary' }) + button('Next card', { type: 'button', id: 'next', variant: 'secondary' }) + `</div>
+<p id="end-locked" class="review-hint"></p>
+<form id="end-form" class="review-end" novalidate hidden><h2 class="section-title">The end of your review</h2>
+<div class="panel review-score"><h3>Your answers give this score</h3><p id="score" class="score"></p><p id="score-text"></p></div>`
+ + R('eds-c-textarea', { inputId: 'assessment', name: 'assessment', rows: 9, emptySuffix: true,
+    label: { text: 'Your assessment of the link between the paper and its code', emptySuffix: true },
+    hint: { hintText: 'Between RANGE words. It is published with your name. Say what the code does well, what differs from the paper, and how much it matters for the results.' } })
+    .replace('RANGE', '<span id="assessment-range"></span>')
+ + `<p id="assessment-count" class="review-hint" aria-live="polite"></p>`
+ + R('eds-c-textarea', { inputId: 'missed', name: 'missed', rows: 4, label: { text: 'Problems the machine missed' },
+    hint: { hintText: 'Anything wrong or missing in the code that no card asked about.' } })
+ + `<div class="eds-c-form__field"><label class="eds-c-label" for="reviewer-name">Your name, as you sign this review</label><input id="reviewer-name" class="eds-c-form__input" autocomplete="name"></div>`
+ + R('eds-c-checkbox', { inputId: 'honour', name: 'honour', value: 'yes',
+    label: { text: 'Honour code: I read the evidence of every card myself, my answers and my words are my own judgement, and I have no conflict of interest with the authors.', cssClass: 'eds-c-checkbox__label', emptySuffix: true } })
+ + errorBox('end-error')
+ + `<div class="eds-l-cluster review-buttons">` + button('Finish and download my review', { type: 'submit' }) + `<a id="download" class="review-download" hidden>Download it again</a></div></form>
+</div><aside class="review-side"><div class="panel"><h3>Cards</h3><p id="progress" class="review-hint"></p><ol id="card-list" class="review-list"></ol>
+<p id="saved" class="review-hint" aria-live="polite"></p>` + button('Erase my answers', { type: 'button', id: 'clear', variant: 'tertiary' }) + `</div>
+<div class="panel"><h3>How this review works</h3><p>Each card asks one question about one setting of the analysis. Answer from the evidence on the card; open the paper when the card is not enough.</p>
+<p>A few cards are quality checks whose true answer is already known. They look like the others.</p><p>Your answers stay in this browser until you download your review.</p></div></aside></div></div>`;
+const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="review.js"></script>';
+fs.writeFileSync(path.join(OUT, 'review.html'), page('Structured review (' + NAME + ')', review, { note: '', tail: embedded }));
+fs.copyFileSync(path.join(__dirname, 'review.js'), path.join(OUT, 'review.js'));
 
 console.log('built ' + OUT);
