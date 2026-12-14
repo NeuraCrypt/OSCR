@@ -564,6 +564,19 @@ def main(argv: list[str] | None = None) -> int:
                     help="check: the site address to reach (the owner's step)")
     st.add_argument("--window", type=int, default=90, help="days of history to keep (default 90)")
 
+    fd = sp.add_parser("findings", help="code review, phase 1: what the paper says against what its code does "
+                                        "(private; reads the database read-only, never runs code)")
+    fd.add_argument("action", choices=["run", "show", "stats", "sample", "measure"])
+    fd.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"),
+                    help="the private file the findings are written to (never the harvester's database)")
+    fd.add_argument("--modality", default="eeg,meg", help="run: the papers' modalities, comma-separated, or all")
+    fd.add_argument("--doi", action="append", default=[], help="run, show: only this paper (repeatable)")
+    fd.add_argument("--limit", type=int, default=0, help="run: at most this many papers (0: all)")
+    fd.add_argument("--redo", action="store_true", help="run: review again the papers already reviewed")
+    fd.add_argument("--csv", default="data/review/sample.csv", help="sample, measure: the file to label by hand")
+    fd.add_argument("--n", type=int, default=50, help="sample: how many findings")
+    fd.add_argument("--seed", type=int, default=1, help="sample: the draw's seed")
+
     n = sp.add_parser("nightly", help="the publication: public catalogue, then Hugging Face and the website")
     n.add_argument("--out", default="data/public", help="a separate folder, only ever generated in public mode")
     n.add_argument("--dataset", default=cfg.get("OSCR_HF_DATASET", ""), help="Hugging Face user/dataset (empty: send nothing)")
@@ -582,6 +595,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import watchdog
         print(f"{time.strftime('%Y-%m-%d %H:%M')} {watchdog.run()}", flush=True)
         return 0
+    if a.command == "findings":
+        # Before open_db: the harvester's database is only read, never opened for writing.
+        from . import findings
+        return findings.main(a)
     if a.command == "dashboard":
         from . import dashboard
         db.open_db(a.db).close()  # creates or updates the schema, then read-only
