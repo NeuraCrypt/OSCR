@@ -4,7 +4,8 @@
 
 LABELLED.csv is a sample (`oscr findings sample`) with its label column filled (right or wrong). The
 finding ids change between versions, so a labelled finding is looked for in the new file by what it
-says: the same paper, scope, kind, file, line and paper value. For each labelled finding it tells
+says: the same paper, scope, kind, file, line, paper value and
+sentence. For each labelled finding it tells
 what the new rules did with it:
 - a finding labelled wrong that the new rules no longer give: fixed;
 - a finding labelled right that the new rules no longer give: lost (the new rules are worse there);
@@ -19,8 +20,9 @@ import sys
 from collections import Counter
 
 
-def key(doi: str, scope: str, kind: str, path: str, line: str | int | None, paper_value: str) -> tuple:
-    return (doi.lower(), scope, kind, path, str(line or ""), paper_value)
+def key(doi: str, scope: str, kind: str, path: str, line: str | int | None, paper_value: str,
+        phrase: str) -> tuple:
+    return (doi.lower(), scope, kind, path, str(line or ""), paper_value, phrase)
 
 
 def evaluate(labelled: str, new_db: str) -> str:
@@ -30,14 +32,14 @@ def evaluate(labelled: str, new_db: str) -> str:
     dois = sorted({r["doi"].lower() for r in rows})
     new = {}
     for f in con.execute(f"SELECT * FROM finding WHERE lower(doi) IN ({','.join('?' * len(dois))})", dois):
-        new.setdefault(key(f["doi"], f["scope"], f["kind"], f["path"], f["line"], f["paper_value"]), []).append(f)
+        new.setdefault(key(f["doi"], f["scope"], f["kind"], f["path"], f["line"], f["paper_value"], f["paper_phrase"]), []).append(f)
     tally: Counter = Counter()
     lines = []
     for r in rows:
         label = (r.get("label") or "").strip().lower()
         if label not in ("right", "wrong"):
             continue
-        hits = new.get(key(r["doi"], r["scope"], r["kind"], r["path"], r["line"], r["paper_value"]), [])
+        hits = new.get(key(r["doi"], r["scope"], r["kind"], r["path"], r["line"], r["paper_value"], r["paper_phrase"]), [])
         same = [f for f in hits if f["verdict"] == r["verdict"]]
         if same:
             outcome = "kept"

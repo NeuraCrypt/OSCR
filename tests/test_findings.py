@@ -192,7 +192,10 @@ def test_review_finds_matches_gaps_and_what_the_paper_never_says():
     assert ("pair", "highpass", "gap") in by  # paper 0.1 Hz, code 1 Hz
     assert ("pair", "lowpass", "match") in by
     assert ("pair", "epoch", "match") in by
-    assert ("paper", "highpass", "gap") in by
+    # Over the whole repository, another value is no gap (rules-v3): the paper's value is not found, the code's kept.
+    assert ("paper", "highpass", "gap") not in by
+    nf = next(f for f in found if (f.scope, f.kind, f.verdict) == ("paper", "highpass", "not_found"))
+    assert nf.code.values == (1.0,)
     assert ("paper", "ica_components", "not_found") in by
     assert ("paper", "resample", "undocumented") in by
     gap = next(f for f in found if (f.scope, f.kind, f.verdict) == ("pair", "highpass", "gap"))
@@ -203,7 +206,7 @@ def test_review_finds_matches_gaps_and_what_the_paper_never_says():
 def test_one_matching_value_among_several_is_a_match():
     paragraphs = [align.Paragraph(0, "Methods", "Data were high-pass filtered at 0.1 Hz.")]
     files = [{"repo": "r", "path": "a.py", "language": "Python",
-              "text": "raw_ica = raw.copy().filter(1., None)\nraw.filter(0.1, None)\n"}]
+              "text": "raw_slow = raw.copy().filter(1., None)\nraw.filter(0.1, None)\n"}]
     found = findings.review(paragraphs, files, [])
     f = next(f for f in found if f.kind == "highpass")
     assert f.verdict == "match" and f.others == ((1.0,),)
@@ -331,7 +334,17 @@ def test_every_action_parses_through_the_harvesters_parser(harvest, tmp_path, ca
 
 def test_a_sentence_about_another_signal_states_no_eeg_setting():
     assert paper("Pupil size was recorded using an EyeLink 1000 (sampling rate: 1000 Hz).") == {}
+    got = paper("Concurrently with the EEG recording, the gaze and the pupil were recorded using EyeLink 1000 desktop "
+                "mount (SR Research, sampling rate: 1000 Hz; left eye recordings).")
+    assert got == {}
+    # Another signal named far before the number does not count.
+    got = paper("Following removal of blink and saccade components, the data were baseline corrected again using a "
+                "100 ms pre-stimulus baseline, and then epochs with artifact were marked for removal (trials that "
+                "exceed 75 µV were removed).")
+    assert got["reject"] == {(75.0,)}
     assert paper("Subjective reports were downsampled to 1 Hz by averaging windows.") == {}
+    got = paper("Heartbeat-evoked potentials were epoched from -200 to 600 ms around the R-peak.")
+    assert got == {"epoch": {(-0.2, 0.6)}}
     # Naming the brain's signal too, the sentence counts.
     assert paper("Both EEG and ECG underwent 50 Hz notch filtering.") == {"notch": {(50.0,)}}
 
@@ -412,3 +425,71 @@ def test_a_new_version_is_measured_on_the_old_labels(harvest, tmp_path):
     con.close()
     again = ev.evaluate(str(sheet), str(tmp_path / "f.db"))
     assert "-> gone" in again and "WORSE" not in again
+
+
+@pytest.mark.parametrize(("path", "surface", "kind", "kept"), [
+    ("code/batch_averageSCR_2baseline.m", "cfg.baseline = [0 0];", "baseline", False),
+    ("EyeTracking_prep.m", "fs = 500", "sampling", False),
+    ("S2_PreprocessForICA.m", "EEG = pop_resample(EEG, 200);", "resample", False),
+    ("prep.py", "raw_ica = raw.copy().filter(1., None)", "highpass", False),
+    ("prep.py", "raw.filter(1., 40.)", "highpass", True),
+    ("preprocessing/c_raw_ICA.py", "raw.filter(1, 35, method='iir')", "highpass", True),
+    ("HEP/HeartbeatERP.m", "EEG = pop_epoch(EEG, {}, [-0.2 0.6]);", "epoch", True),
+    ("responses.py", "raw.filter(0.1, 30)", "highpass", True),
+])
+def test_files_of_other_signals_and_the_icas_copy_are_left_out_of_the_whole_paper(path, surface, kind, kept):
+    from oscr.findings import Param, _for_the_whole_paper, ica_copy
+    c = Param(kind, (1.0,), surface, "r", "strong", 1, path, "r")
+    assert (_for_the_whole_paper(c) and not ica_copy(c)) is kept
+
+
+def test_the_icas_copy_is_compared_only_with_what_the_paper_says_of_the_ica():
+    files = [{"repo": "r", "path": "prep.py", "language": "Python",
+              "text": "raw.filter(0.1, 40.)\nraw_ica = raw.copy().filter(1., None)\n"}]
+    plain = [align.Paragraph(0, "Methods", "Data were band-pass filtered between 0.1 and 40 Hz.")]
+    by = {(f.scope, f.kind, f.verdict, f.code.values if f.code else None) for f in findings.review(plain, files, [])}
+    assert ("paper", "highpass", "match", (0.1,)) in by
+    assert not any(v == (1.0,) for *_, v in by)
+    told = [align.Paragraph(0, "Methods", "ICA was run on a copy high-pass filtered at 1 Hz.")]
+    by = {(f.scope, f.kind, f.verdict) for f in findings.review(told, files, [])}
+    assert ("paper", "highpass", "match") in by
+
+
+def test_v3_readings_of_the_unseen_papers():
+    assert paper("An on-line band pass filter 0.03 to 330 Hz was applied.") == {}
+    assert paper("The envelopes were band-pass filtered (0 to 10 Hz).") == {"lowpass": {(10.0,)}}
+    got = paper("The data was filtered with a 48 Hz low-pass zero-phase FIR filter with a 12 Hz transition bandwidth.")
+    assert got == {"lowpass": {(48.0,)}}
+    assert paper("EEG signals were segmented from  – 1800 ms to 2400 ms around the cue.")["epoch"] == {(-1.8, 2.4)}
+    assert "notch" not in paper("A notch filter removed 50/60 Hz line noise.")
+    assert paper("Gaze was recorded using Eye-Link 1000 sampled at 1 kHz.") == {}
+    assert paper("Heel strikes were detected on the accelerometer data low-pass filtered at 30 Hz.") == {}
+    assert findings.NOT_THE_STUDY.search("pipeline_tutorial_1.m")
+    got = paper("The data had already undergone acquisition-stage preprocessing, including a 0.5-100 Hz band-pass "
+                "filter and a 50 Hz notch filter.")
+    assert got == {}
+    assert code("epochs_blinks = mne.Epochs(raw, blinks, 998, tmin=-0.25, tmax=0.25, reject=dict(eeg=500e-6))\n"
+                ).get("reject") is None
+    assert code("epochs = mne.Epochs(raw, events, tmin=-0.2, tmax=0.8, reject=dict(eeg=100e-6))\n")["reject"] == {
+        (100.0,)}
+
+
+def test_a_code_value_the_paragraph_writes_is_no_gap_and_fieldtrips_tail_alpha_is_the_same():
+    para = "Data were low-pass filtered at 30 Hz. The amplifier used a 100 Hz anti-aliasing filter."
+    paper_side = findings._paper_params(0, para)
+    code_side = _code_params(_File("r", "a.m", "MATLAB", "cfg.lpfreq = 100;\n"))
+    assert not [f for f in findings.compare_pair(1, paper_side, code_side, para) if f.verdict == "gap"]
+    assert [f for f in findings.compare_pair(1, paper_side, code_side, "") if f.verdict == "gap"]
+    assert findings.mentioned((-0.2, 0.6), "epoch", "epochs from -200 to 600 ms")
+    assert not findings.mentioned((60.0,), "notch", "60 trials were kept and a 50 Hz notch applied")
+    # A code's sampling rate alone is never a gap (the recording's or the analysis' rate).
+    fs = _code_params(_File("r", "a.m", "MATLAB", "Sfreq = 19525;\n"))
+    assert not [f for f in findings.compare_pair(1, findings._paper_params(0, "Downsampled to 781 Hz."), fs)
+                if f.verdict == "gap"]
+    assert not findings.mentioned((1.0,), "highpass", "filtered at 0.1 Hz and 10 Hz")
+    assert findings.same_kind("alpha", (0.05,), (0.025,)) and not findings.same_kind("highpass", (0.05,), (0.025,))
+
+
+def test_fmri_sentences_and_bundled_toolboxes():
+    assert paper("Noise from grey and white matter was regressed out, then 0.009-0.08 Hz bandpass filtering.") == {}
+    assert findings.NOT_THE_STUDY.search("scripts/supporting_files_toolboxes/LL/onetrialintotrials.m")

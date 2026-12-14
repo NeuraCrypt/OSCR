@@ -55,7 +55,7 @@ from pathlib import Path
 
 from . import align
 
-METHOD = "rules-v2"
+METHOD = "rules-v3"
 
 #: The kinds of parameter, and the one unit each is stored in.
 UNITS = {
@@ -136,6 +136,47 @@ def same(a: tuple[float | None, ...], b: tuple[float | None, ...]) -> bool:
     return compared > 0
 
 
+def same_kind(kind: str, a: tuple[float | None, ...], b: tuple[float | None, ...]) -> bool:
+    """`same`, and for alpha one tail's share: FieldTrip's cfg.alpha = 0.025 for a two-sided 0.05."""
+    if same(a, b):
+        return True
+    return kind == "alpha" and len(a) == len(b) == 1 and None not in (a[0], b[0]) and (
+        _close(a[0] * 2, b[0]) or _close(a[0], b[0] * 2))
+
+
+def _number_forms(v: float, unit: str) -> set[str]:
+    out = set()
+    for x in ([v, v * 1000] if unit == "s" else [v]):
+        x = abs(x)
+        if float(x).is_integer():
+            i = int(x)
+            out |= {str(i), f"{i:,}", f"{i:,}".replace(",", " ")}
+        else:
+            t = f"{x:.6f}".rstrip("0")
+            out |= {t, t.lstrip("0")}
+    return out
+
+
+_UNIT_WORDS = {"Hz": r"k?hz", "s": r"m?s\b|msec|sec|seconds?|milliseconds?", "uV": r"µv|uv|microvolts?",
+               "count": r"permutations|randomi[sz]ations|components?|iterations", "p": r"\b"}
+
+
+def mentioned(values: tuple[float | None, ...], kind: str, text: str) -> bool:
+    """Every defined value of the code is written in the paragraph with its unit close after it ("downsampled from
+    19,525 to 355 Hz"): the paper states it, maybe for another step."""
+    t = _normalize(text)
+    unit = _UNIT_WORDS[UNITS[kind]]
+    found = 0
+    for v in values:
+        if v is None:
+            continue
+        if not any(re.search(r"(?<![\d.,])" + re.escape(f) + r"(?![\d]|[.,]\d)[^.;]{0,15}?(?:" + unit + ")", t)
+                   for f in _number_forms(v, UNITS[kind])):
+            return False
+        found += 1
+    return found > 0
+
+
 def _fmt(values: tuple[float | None, ...]) -> str:
     def one(v: float | None) -> str:
         if v is None:
@@ -162,7 +203,7 @@ _NOT_HIGH = r"(?:(?!high[- ]?pass|highpass)[^.;])"
 
 
 def _num(s: str) -> float:
-    s = s.replace(",", "").replace(" ", "")
+    s = s.replace(",", "").replace(" ", "").replace("–", "-")
     if s.startswith("10^"):
         return float(10 ** int(s[3:]))
     return float(s)
@@ -215,12 +256,14 @@ _BAND = (
     re.compile(r"filter(?:ed|ing)?\b[^.;]{0,30}?(?:between|from)\s*(" + _N + r")\s*(?:k?hz)?" + _SEP
                + r"(" + _N + r")\s*" + _HZ),
 )
+# A filter's transition band, roll-off or order is no cutoff ("a 48 Hz low-pass filter with a 12 Hz transition").
+_NOT_CUTOFF = r"(?!\s*(?:transition|band\s?width|roll[- ]?off|wide\b|width))"
 _HIGH = (
-    re.compile(r"high[- ]?pass(?:ed)?\b" + _NOT_LOW + r"{0,45}?(" + _N + r")\s*" + _HZ),
+    re.compile(r"high[- ]?pass(?:ed)?\b" + _NOT_LOW + r"{0,45}?(" + _N + r")\s*" + _HZ + _NOT_CUTOFF),
     re.compile(r"(" + _N + r")\s*" + _HZ + r"\s*(?:butterworth\s+|fir\s+|iir\s+)?high[- ]?pass"),
 )
 _LOW = (
-    re.compile(r"low[- ]?pass(?:ed)?\b" + _NOT_HIGH + r"{0,45}?(" + _N + r")\s*" + _HZ),
+    re.compile(r"low[- ]?pass(?:ed)?\b" + _NOT_HIGH + r"{0,45}?(" + _N + r")\s*" + _HZ + _NOT_CUTOFF),
     re.compile(r"(" + _N + r")\s*" + _HZ + r"\s*(?:butterworth\s+|fir\s+|iir\s+)?low[- ]?pass"),
 )
 _NOTCH = (
@@ -238,8 +281,9 @@ _SAMPLING = (
     re.compile(r"(?:sampled|digiti[sz]ed|recorded|acquired)\s+(?:at|with)\s+(?:a\s+(?:sampling\s+)?"
                r"(?:rate|frequency)\s+of\s+)?(" + _N + r")\s*" + _HZ),
 )
-# A range's start may be "- 500 ms": the minus sign set apart from its number (not after a number).
-_RANGE_T = r"((?<![\d.]\s)(?:-\s)?" + _N + r")\s*(?:" + _T + r")?" + _SEP + r"(" + _N + r")\s*" + _T
+# A range's start may be "- 500 ms" or "from  – 1800 ms": the minus sign set apart from its number (never
+# right after a number, where the dash is the range's own).
+_RANGE_T = r"((?<![\d.]\s)(?<![\d.]\s\s)(?:[-–]\s{0,2})?" + _N + r")\s*(?:" + _T + r")?" + _SEP + r"(" + _N + r")\s*" + _T
 _BASELINE = (
     re.compile(r"baseline\b[^.;]{0,50}?" + _RANGE_T),
     re.compile(r"(" + _N + r")\s*" + _T + r"\s*(?:pre-?stimulus|prestimulus|pre-?stimulus onset|before (?:the )?"
@@ -277,20 +321,32 @@ _REJECT = re.compile(r"(?:±|\+/-|exceed\w*|above|greater than|larger than|more 
 _REJECT_WORD = re.compile(r"reject|artifact|artefact|exclud|exceed|remov|discard|mark")
 
 
-# A sentence about another signal than the brain's (and naming none of the brain's) states no EEG/MEG setting.
-_OTHER_SIGNAL = re.compile(r"eye[- ]?track|eyelink|pupil|\bgaze\b|saccad|subjective|ratings?\b|questionnaire|"
+# A setting said of another signal than the brain's states no EEG/MEG setting: the signal named last in the
+# words just before the number (OTHER_REACH characters) is another one.
+_OTHER_SIGNAL = re.compile(r"eye[- ]?track|eye[- ]?link|pupil|\bgaze\b|saccad|subjective|ratings?\b|questionnaire|"
                            r"behaviou?r|reaction times?|skin conductance|\bscr\b|\beda\b|\bgsr\b|electroderm|\becg\b|"
                            r"\bekg\b|heart|cardiac|respirat|\bemg\b|electromyo|acceleromet|\bfmri\b|\bbold\b|"
-                           r"\bfnirs\b|simulat|synthetic")
+                           r"\bfnirs\b|simulat|synthetic|\bgait\b|heel|toe[- ]off|footstep|\bfsl\b|voxel|(?:grey|gray|white) matter")
 _NEURAL = re.compile(r"\beeg\b|\bmeg\b|\bieeg\b|\bseeg\b|\becog\b|\blfp\b|electroenceph|magnetoenceph|neural|"
-                     r"neuron|cortical|scalp|electrode|sensor|brain")
+                     r"neuron|cortical|scalp|electrode|sensor|brain|\berps?\b|\berfs?\b|evoked|potentials?\b")
 # A filter of the recording device (hardware, online, anti-aliasing) is no step of the analysis code.
-_ACQUISITION = re.compile(r"hardware|\bonline\b|amplifier|anti-?alias|prior to (?:sampling|digiti)|"
+_ACQUISITION = re.compile(r"hardware|\bon[- ]?line\b|acquisition[- ]stage|already (?:been|undergone)|amplifier|anti-?alias|prior to (?:sampling|digiti)|"
                           r"during (?:the )?(?:recording|acquisition)|(?:acquisition|recording) filter")
+OTHER_REACH = 100
+JOINT = 30
 _FILTER_KINDS = frozenset({"highpass", "lowpass", "notch"})
 # An alpha stated for a power analysis (the sample size) is no threshold of the analysis code.
 _POWER_ANALYSIS = re.compile(r"power analys|statistical power|sample size|g\*power|\bpower\b[^.;]{0,40}?"
                              r"(?:0?\.\d|\d+\s*%)")
+
+
+def _of_other_signal(t: str, m: re.Match[str]) -> bool:
+    """The signal named last before the number (within OTHER_REACH characters) is not the brain's."""
+    before = t[max(0, m.start() - OTHER_REACH):m.end()]
+    other = [x.start() for x in _OTHER_SIGNAL.finditer(before)]
+    neural = [x.start() for x in _NEURAL.finditer(before)]
+    # "EEG and ECG were notch filtered": both named together (JOINT characters apart) count as the brain's.
+    return bool(other) and (not neural or other[-1] > neural[-1] + JOINT)
 
 
 def _paper_params(index: int, text: str) -> list[Param]:
@@ -299,8 +355,6 @@ def _paper_params(index: int, text: str) -> list[Param]:
     for raw in _sentences(text):
         found = _sentence_params(index, raw)
         t = _normalize(raw)
-        if _OTHER_SIGNAL.search(t) and not _NEURAL.search(t):
-            continue
         if _ACQUISITION.search(t):
             found = [p for p in found if p.kind not in _FILTER_KINDS]
         if _POWER_ANALYSIS.search(t):
@@ -317,8 +371,9 @@ def _sentence_params(index: int, raw: str) -> list[Param]:
 
     def add(kind: str, values: tuple[float | None, ...], m: re.Match[str], rule: str,
             strength: str = "strong", s: _Sentence = s) -> None:
-        out.append(Param(kind, values, _phrase(s.text, m), rule, strength, index))
         s.take(m)
+        if not _of_other_signal(s.text, m):
+            out.append(Param(kind, values, _phrase(s.text, m), rule, strength, index))
 
     for rx in _BAND:
         for m in rx.finditer(t):
@@ -326,17 +381,22 @@ def _sentence_params(index: int, raw: str) -> list[Param]:
                 continue
             lo, hi = _hz(m.group(1), m.group(3)), _hz(m.group(2), m.group(3))
             if 0 <= lo < hi:
-                add("highpass", (lo,), m, "paper.bandpass")
-                out.append(Param("lowpass", (hi,), _phrase(t, m), "paper.bandpass", "strong", index))
+                if lo > 0:  # "between 0 and 80 Hz" has no high-pass
+                    add("highpass", (lo,), m, "paper.bandpass")
+                else:
+                    s.take(m)
+                if not _of_other_signal(t, m):
+                    out.append(Param("lowpass", (hi,), _phrase(t, m), "paper.bandpass", "strong", index))
     for kind, rxs in (("highpass", _HIGH), ("lowpass", _LOW)):
         for rx in rxs:
             for m in rx.finditer(t):
                 if s.free(m):
                     add(kind, (_hz(m.group(1), m.group(2)),), m, f"paper.{kind}")
+    either_mains = re.search(r"50\s*(?:/|or|and)\s*60|60\s*(?:/|or|and)\s*50", t)  # "50/60 Hz line noise": no choice
     for rx in _NOTCH:
         for m in rx.finditer(t):
             v = _hz(m.group(1), m.group(2))
-            if s.free(m) and 40 <= v <= 70:  # the mains frequency, not a harmonic
+            if s.free(m) and 40 <= v <= 70 and not either_mains:  # the mains frequency, not a harmonic
                 add("notch", (v,), m, "paper.notch")
     for rx in _RESAMPLE:
         for m in rx.finditer(t):
@@ -718,7 +778,7 @@ def _code_params(f: _File) -> list[Param]:
                 v, how = f.value(kw[key])
                 if v and v[0] is not None and v[0] >= 10:
                     add("permutations", (v[0],), off, "code.permutations", how)
-        if "reject" in kw:
+        if "reject" in kw and not re.search(r"blink|\beog|\becg|heartbeat", body, re.I):  # not the EOG's epochs
             m = re.search(r"['\"]?eeg['\"]?\s*[=:]\s*(" + _CN + r")", kw["reject"])
             if m:
                 volts = float(m.group(1))
@@ -812,8 +872,9 @@ def _confidence(paper: Param, code: Param) -> str:
     return "medium"
 
 
-def compare_pair(pair: int, paper: list[Param], code: list[Param]) -> list[Finding]:
-    """A paragraph's settings against the settings of the code lines aligned with it."""
+def compare_pair(pair: int, paper: list[Param], code: list[Param], text: str = "") -> list[Finding]:
+    """A paragraph's settings against the settings of the code lines aligned with it. No gap when the code's
+    value is written in the paragraph itself ("downsampled from 19,525 to 355 Hz")."""
     out = []
     for kind in UNITS:
         cs = [c for c in code if c.kind == kind]
@@ -821,16 +882,18 @@ def compare_pair(pair: int, paper: list[Param], code: list[Param]) -> list[Findi
         if not cs or not ps:
             continue
         for p in _distinct(ps):
-            hit = next((c for c in cs if same(p.values, c.values)), None)
-            others = tuple(sorted({c.values for c in cs if not same(p.values, c.values)}, key=str))
+            hit = next((c for c in cs if same_kind(kind, p.values, c.values)), None)
+            others = tuple(sorted({c.values for c in cs if not same_kind(kind, p.values, c.values)}, key=str))
             if hit:
                 out.append(Finding("pair", kind, "match", _confidence(p, hit), p, hit, pair, others))
-            else:
+            elif kind == "sampling":
+                pass  # a code's fs is the recording's rate or the analysis' rate: never a gap alone, only a match
+            elif not (text and all(mentioned(c.values, kind, text) for c in cs)):
                 out.append(Finding("pair", kind, "gap", _confidence(p, cs[0]), p, cs[0], pair, others))
     return out
 
 
-def compare_paper(paper: list[Param], code: list[Param]) -> list[Finding]:
+def compare_paper(paper: list[Param], code: list[Param], undocumented: bool = True) -> list[Finding]:
     """Every value the paper states against every value of its kind in the whole code."""
     out = []
     for kind in UNITS:
@@ -840,15 +903,17 @@ def compare_paper(paper: list[Param], code: list[Param]) -> list[Finding]:
             if not cs:
                 out.append(Finding("paper", kind, "not_found", "low" if p.strength == "weak" else "medium", p, None))
                 continue
-            hit = next((c for c in cs if same(p.values, c.values)), None)
-            others = tuple(sorted({c.values for c in cs if not same(p.values, c.values)}, key=str))
+            hit = next((c for c in cs if same_kind(kind, p.values, c.values)), None)
+            others = tuple(sorted({c.values for c in cs if not same_kind(kind, p.values, c.values)}, key=str))
             if hit:
                 out.append(Finding("paper", kind, "match", _confidence(p, hit), p, hit, None, others))
             else:
+                # Not a gap: over a whole repository, another value of the kind is most often another analysis
+                # (rules-v3, measured on 60 papers never seen: 0 true gaps of 25). Only an aligned pair says gap.
                 best = next((c for c in cs if c.strength == "strong"), cs[0])
-                out.append(Finding("paper", kind, "gap", _confidence(p, best), p, best, None, others))
+                out.append(Finding("paper", kind, "not_found", _confidence(p, best), p, best, None, others))
         compat = [p for p in paper if p.kind in COMPATIBLE[kind]]
-        if kind in UNDOCUMENTED_KINDS and cs and not compat:
+        if undocumented and kind in UNDOCUMENTED_KINDS and cs and not compat:
             for c in _distinct(cs):
                 out.append(Finding("paper", kind, "undocumented", "medium" if c.strength == "strong" else "low",
                                    None, c))
@@ -869,10 +934,40 @@ def _distinct(params: list[Param]) -> list[Param]:
 # named *_test: in a study's code that is often a statistical test.
 NOT_THE_STUDY = re.compile(
     r"(?:^|/)(?:examples?|demos?|tutorials?|tests?|testing|external[\w-]+|dependencies|simulations?|synthetic[\w-]*|"
-    r"numerical_sim[\w-]*|brainstorm\d*|mne[-_]python)(?:/|$)|(?:^|/)demo[_-][^/]*$",
+    r"[\w-]*toolbox(?:es)?[\w-]*|"
+    r"numerical_sim[\w-]*|brainstorm\d*|mne[-_]python)(?:/|$)|(?:^|/)demo[_-][^/]*$|(?:^|/)[^/]*tutorial[^/]*$",
     re.I)
 # A power of ten written in superscript (10<sup>4</sup>) loses its exponent in the plain text: kept as 10^4.
 _SUP_POWER = re.compile(r"\b10\s*<sup>\s*(\d{1,2})\s*</sup>")
+
+
+# For the whole paper (not for an aligned pair, where the alignment chose the file): a file named after
+# another signal, and a filter or a resampling made for the ICA's own copy of the data, are no step the
+# paper's Methods state for the EEG itself.
+_OTHER_SIGNAL_FILE = re.compile(r"(?:^|[_\-. ])(?:scr|gsr|eda|emg|ecg|ekg|eye|eyes|eyetrack\w*|pupil\w*|gaze|"
+                                r"respirat\w*|breath\w*)(?:[_\-. ]|$)", re.I)
+_FOR_ICA = re.compile(r"(?<![a-z])ica(?![a-z])", re.I)  # the line itself: raw_ica = raw.copy().filter(1, None)
+_FOR_ICA_FILE = re.compile(r"for_?ica|4_?ica|pre_?ica|ica_?prep|fit[-_]?ica", re.I)  # a file made only for the ICA's copy
+_ICA_COPY_KINDS = frozenset({"highpass", "lowpass", "resample"})
+
+
+def _for_the_whole_paper(c: Param) -> bool:
+    name = c.path.rsplit("/", 1)[-1]
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name.rsplit(".", 1)[0])  # averageSCR: average_SCR
+    return not _OTHER_SIGNAL_FILE.search(words + ".")
+
+
+def ica_copy(c: Param) -> bool:
+    """A filter or a resampling made for the ICA's own copy of the data (raw_ica = raw.copy().filter(1, None))."""
+    name = c.path.rsplit("/", 1)[-1]
+    return c.kind in _ICA_COPY_KINDS and bool(_FOR_ICA_FILE.search(name) or _FOR_ICA.search(c.surface))
+
+
+_ICA_WORDS = re.compile(r"\bica\b|independent component")
+
+
+def _about_ica(p: Param) -> bool:
+    return bool(_ICA_WORDS.search(p.surface))
 
 
 def paragraphs(xml: str) -> list[align.Paragraph]:
@@ -884,6 +979,7 @@ def review(paragraphs: list[align.Paragraph], files: list[dict], pairs: Iterable
     """The findings of one paper: its paragraphs, its code files (dicts with repo, path, language,
     text) and the aligned pairs (dicts with pair, paragraph, repo, path, start_line, end_line)."""
     paper_by_para = {p.index: _paper_params(p.index, p.text) for p in paragraphs}
+    text_of = {p.index: p.text for p in paragraphs}
     code_by_file: dict[tuple[str, str], list[Param]] = {}
     for fd in files:
         text = fd.get("text") or ""
@@ -897,10 +993,14 @@ def review(paragraphs: list[align.Paragraph], files: list[dict], pairs: Iterable
         ps = paper_by_para.get(pr["paragraph"], [])
         cs = [c for c in code_by_file.get((pr["repo"], pr["path"]), [])
               if pr["start_line"] <= c.where <= pr["end_line"]]
-        out += compare_pair(pr["pair"], ps, cs)
+        if not any(_about_ica(p) for p in ps):
+            cs = [c for c in cs if not ica_copy(c)]
+        out += compare_pair(pr["pair"], ps, cs, text_of.get(pr["paragraph"], ""))
     all_paper = [p for ps in paper_by_para.values() for p in ps]
-    all_code = [c for cs in code_by_file.values() for c in cs]
-    out += compare_paper(all_paper, all_code)
+    all_code = [c for cs in code_by_file.values() for c in cs if _for_the_whole_paper(c)]
+    # The ICA's own copy is compared only with what the paper says of the ICA ("1 Hz high-pass for the ICA").
+    out += compare_paper([p for p in all_paper if not _about_ica(p)], [c for c in all_code if not ica_copy(c)])
+    out += compare_paper([p for p in all_paper if _about_ica(p)], all_code, undocumented=False)
     return out
 
 
