@@ -13,7 +13,7 @@ import { IDS, world, type Browser } from "./support.ts";
 
 const PORT = Number(process.env.PORT || 8787);
 const DIST = new URL("../../ui/dist/", import.meta.url).pathname;
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf", ".json": "application/json" };
 
 const w = world();
 w.env.MAC_TOKEN = "dev-mac-token-0123456789-0123456789-abcdef";

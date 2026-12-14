@@ -46,6 +46,12 @@
     try { data = await r.json(); } catch (e) { data = { error: { message: 'The journals answered something unexpected.' } }; }
     return { ok: r.ok, status: r.status, data };
   }
+  /** A file of this site as bytes (the fonts the review's PDF embeds). */
+  async function bytes(path) {
+    const r = await fetch(path, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(path + ' could not be read (' + r.status + ').');
+    return r.arrayBuffer();
+  }
   const errorOf = (res) => (res.data && res.data.error && res.data.error.message) || 'Something went wrong.';
 
   /** The sign-in address, coming back to this page. */
@@ -71,6 +77,6 @@
     box.className = ok ? 'app-say is-ok' : 'app-say is-error';
   }
 
-  window.journals = { el, link, date, words, whoami, api, sendFile, errorOf, signInUrl, say };
+  window.journals = { el, link, date, words, whoami, api, sendFile, bytes, errorOf, signInUrl, say };
   document.addEventListener('DOMContentLoaded', header);
 })();

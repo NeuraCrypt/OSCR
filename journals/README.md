@@ -66,7 +66,14 @@ The human gives what only a researcher can give.
    A value missing from the whole code stays a fact and is not asked about: the rules too often misread it
    (rules-v2 check on 60 unseen papers: 0 of 25 right).
 3. **The end**: the score, a signed assessment (`rules.assessment_words`), the problems the machine missed,
-   the reviewer's name, the honour code, and a review file (`oscr-journals-review-2`) to download.
+   the reviewer's name, the honour code. "Finish my review and download it (PDF)" sends the review (online)
+   and downloads it as a PDF made in the reviewer's browser (`ui/reviewpdf.js`): an A4 page in the style of a
+   LaTeX article (the score, the assessment, each answer with its justification, the problems missed, every
+   fact of the machine with the paper's sentence and the code's lines, the signature), in Lora and Source Sans
+   Pro embedded as TrueType (the build unpacks the WOFF2 files with `wawoff2`; only the letters used are kept),
+   the code in Courier. The PDF library (`pdf-lib` and `@pdf-lib/fontkit`, MIT, pinned) is in `dist/vendor/`
+   and loaded only on that click. After the end, "Download my review (PDF)" makes it again. Offline (the
+   example or a dossier file), the review is also a data file (`oscr-journals-review-2`, JSON).
 
 The score (`dossier.score`, the same in `review.js`): each match the machine found is worth 1 point; each
 question its weight (1 for `impact`, 3 for the three questions about the whole paper) times the points of

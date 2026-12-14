@@ -4,11 +4,12 @@
 // 2. The reviewer's judgement: questions a machine cannot answer for the researcher (does a difference change a
 //    result, is a step missing, is the method right, can the analysis be redone), one at a time, each with an
 //    answer and a written justification. The time on each question is kept; everything is saved in this browser.
-// 3. The end: the score, a signed assessment, the problems the machine missed, a review file to download.
+// 3. The end: the score, a signed assessment, the problems the machine missed, the review as a PDF to download
+//    (made in this browser by reviewpdf.js; offline, also the review as a data file, JSON).
 // Two modes. Online (review.html?id=N, signed in, the dossier assigned to you): the journals' server keeps
 // each answer once recorded (it can never be changed), times each question by its own clock, and receives the
 // signed review; the authors' answers are shown beside the facts. Offline (the example, or a dossier file):
-// everything stays in this browser and the review is a file to download.
+// everything stays in this browser and the review is a file to download (a PDF, and the data file).
 // No dependency, and every text of the dossier is set as text, never as HTML.
 (function () {
   'use strict';
@@ -64,7 +65,7 @@
     const res = await J.api('/api/review/' + id);
     if (!res.ok) return fail(J.errorOf(res));
     const v = res.data;
-    server = { id, open: v.open, replies: {} };
+    server = { id, open: v.open, replies: {}, training: !!v.training };
     for (const r of v.author_replies) (server.replies[r.fact] = server.replies[r.fact] || []).push(r.text);
     // What the server holds wins over this browser: an answer recorded there is final.
     const answers = {};
@@ -116,6 +117,9 @@
     }
     $('assessment').value = state.assessment; $('missed').value = state.missed; $('reviewer-name').value = state.name;
     $('honour').checked = state.honour;
+    $('download-pdf').hidden = true;
+    $('finish').hidden = false;
+    if (state.finished && (!server || fromServer && fromServer.review)) ended();
     facts();
     const first = d.cards.findIndex((c) => !(state.answers[c.id] && state.answers[c.id].answer));
     show(first < 0 ? 0 : first);
@@ -403,6 +407,14 @@
     }
     state.finished = state.finished || new Date().toISOString();
     save();
+    ended();
+    await pdf();
+  });
+
+  // ---- The review as a PDF, made in this browser (reviewpdf.js) and downloaded at once.
+  const fileName = (ext) => 'review-' + dossier.paper.doi.replace(/[^\w.-]+/g, '_') + '.' + ext;
+  // Offline, the journals hold nothing: the data file (JSON) is the review to hand in, beside the PDF.
+  function dataFile() {
     const review = {
       format: 'oscr-journals-review-2',
       dossier: { format: dossier.format, doi: dossier.paper.doi, method: dossier.method, demo: !!dossier.demo },
@@ -411,13 +423,44 @@
       machine_wrong: Object.entries(state.flags).filter(([, f]) => f.wrong).map(([id, f]) => ({ fact: id, why: (f.why || '').trim() })),
       assessment: state.assessment.trim(), missed: state.missed.trim(), honour: true, score: score(),
     };
-    const blob = new Blob([JSON.stringify(review, null, 1)], { type: 'application/json' });
     const a = $('download');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'review-' + dossier.paper.doi.replace(/[^\w.-]+/g, '_') + '.json';
+    if (a.href) URL.revokeObjectURL(a.href);
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(review, null, 1)], { type: 'application/json' }));
+    a.download = fileName('json');
     a.hidden = false;
-    if (!server) a.click();
-  });
+  }
+  function ended() {
+    // A finished review: the finish button goes, the download button stays, the fields are read only online.
+    $('finish').hidden = true;
+    $('download-pdf').hidden = false;
+    if (server) for (const id of ['assessment', 'missed', 'reviewer-name', 'honour']) $(id).disabled = true;
+    else dataFile();
+  }
+  async function pdf() {
+    const say = $('pdf-say'), b = $('download-pdf');
+    if (!window.journalsPdf) { say.textContent = 'The PDF maker is missing from this page. Reload the page and try again.'; return; }
+    b.disabled = true;
+    say.textContent = 'Making the PDF of your review...';
+    try {
+      const blob = await window.journalsPdf.make({
+        dossier, state, score: score(), names: NAMES, groups: GROUPS, summary,
+        journal: document.documentElement.dataset.journal || '',
+        online: server ? { id: server.id, training: server.training, replies: server.replies } : null,
+        finished: !!state.finished,
+      });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName('pdf');
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      say.textContent = 'Your review is downloaded as ' + a.download + ' (' + Math.round(blob.size / 1024) + ' KB). Look in your Downloads folder.';
+    } catch (e) {
+      say.textContent = 'The PDF could not be made: ' + (e && e.message ? e.message : 'unknown error') + '.';
+    } finally { b.disabled = false; }
+  }
+  $('download-pdf').addEventListener('click', pdf);
 
   // Erasing asks twice, on the page itself (no browser dialog).
   $('clear').addEventListener('click', (ev) => {

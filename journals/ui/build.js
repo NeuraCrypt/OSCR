@@ -50,7 +50,7 @@ const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: '
 const DEMO_NOTE = '<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>';
 // A page: Elements' header and footer, the one stylesheet, and its scripts (no inline script: the pages' policy
 // allows scripts from the journals' own site only). `page` names the page for public.js (body data-page).
-const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
+const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature" data-journal="${NAME}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
 ${opts.note === undefined ? '' : opts.note}
 ${header}<main id="main">${body}</main>${footer}${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
 const write = (file, html) => fs.writeFileSync(path.join(OUT, file), html);
@@ -310,13 +310,36 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
  + R('eds-c-checkbox', { inputId: 'honour', name: 'honour', value: 'yes',
     label: { text: 'Honour code: I looked at the paper and the code myself, my answers and my words are my own judgement, and I have no conflict of interest with the authors.', cssClass: 'eds-c-checkbox__label', emptySuffix: true } })
  + errorBox('end-error')
- + `<div class="eds-l-cluster review-buttons">` + button('Finish and download my review', { type: 'submit' }) + `<a id="download" class="review-download" hidden>Download it again</a></div></form>
+ + `<div class="eds-l-cluster review-buttons">` + button('Finish my review and download it (PDF)', { type: 'submit', id: 'finish' })
+ + button('Download my review (PDF)', { type: 'button', id: 'download-pdf', variant: 'secondary' })
+ + `<a id="download" class="review-download" hidden>The review as a data file (JSON)</a></div><p id="pdf-say" class="review-hint" aria-live="polite"></p></form>
 </div><aside class="review-side"><div class="panel"><h3>Questions</h3><p id="progress" class="review-hint"></p><ol id="card-list" class="review-list"></ol>
 <p id="saved" class="review-hint" aria-live="polite"></p>` + button('Erase my answers', { type: 'button', id: 'clear', variant: 'tertiary' }) + `</div>
 <div class="panel"><h3>How this review works</h3><p>The machine does the mechanical work: it compares the values of the paper with the code. You give what only a researcher can give: a judgement on what the differences mean, on the method, and on whether the work can be redone.</p>
-<p>Write why you answer each question. Your words are part of your signed review.</p><p id="side-keep">Your answers stay in this browser until you download your review.</p></div></aside></div></div>` + templates;
-const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="/review.js"></script>';
+<p>Write why you answer each question. Your words are part of your signed review.</p><p id="side-keep">Your answers stay in this browser. At the end, you download your review as a PDF.</p></div></aside></div></div>` + templates;
+const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="/reviewpdf.js"></script><script src="/review.js"></script>';
 write('review.html', page('Structured review (' + NAME + ')', review, { scripts: ['app.js'], tail: embedded }));
-for (const js of ['app.js', 'review.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+// The PDF maker of the review (reviewpdf.js), loaded only when a reviewer asks for the file: pdf-lib and its
+// font reader, both MIT, pinned in package.json, with their licence.
+fs.mkdirSync(path.join(OUT, 'vendor'), { recursive: true });
+const NM = path.join(__dirname, 'node_modules');
+fs.copyFileSync(path.join(NM, 'pdf-lib/dist/pdf-lib.min.js'), path.join(OUT, 'vendor/pdf-lib.min.js'));
+fs.copyFileSync(path.join(NM, '@pdf-lib/fontkit/dist/fontkit.umd.min.js'), path.join(OUT, 'vendor/fontkit.min.js'));
+fs.writeFileSync(path.join(OUT, 'vendor/LICENSES.txt'), 'pdf-lib.min.js: pdf-lib ' + require(path.join(NM, 'pdf-lib/package.json')).version
+  + ' (with pako, MIT, and tslib, 0BSD).\nfontkit.min.js: @pdf-lib/fontkit ' + require(path.join(NM, '@pdf-lib/fontkit/package.json')).version
+  + ', MIT, Copyright (c) Andrew Dillon, a fork of fontkit by Devon Govett, MIT.\n\n' + fs.readFileSync(path.join(NM, 'pdf-lib/LICENSE.md'), 'utf8'));
+// The review's PDF embeds the same open fonts as the pages, as TrueType: the PDF library cannot cut a WOFF2 file
+// down to the letters used, so the build unpacks the WOFF2 files (wawoff2, MIT, Google's woff2 decoder).
+const PDF_FONTS = ['Lora-Regular', 'Lora-Bold', 'Lora-Italic', 'SourceSansPro-Regular', 'SourceSansPro-Bold'];
+fs.mkdirSync(path.join(OUT, 'fonts/pdf'), { recursive: true });
+(async () => {
+  // One at a time, each copied out at once: the decoder's answers share one memory, so a second call overwrites the first.
+  for (const f of PDF_FONTS) {
+    const ttf = Buffer.from(await require('wawoff2').decompress(fs.readFileSync(path.join(OUT, 'fonts', f + '.woff2'))));
+    if (ttf.readUInt32BE(0) !== 0x00010000) throw new Error(f + ': not a TrueType font after unpacking');
+    fs.writeFileSync(path.join(OUT, 'fonts/pdf', f + '.ttf'), ttf);
+  }
+})().catch((e) => { console.error('the PDF fonts could not be unpacked:', e); process.exitCode = 1; });
 
 console.log('built ' + OUT);
