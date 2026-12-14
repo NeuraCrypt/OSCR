@@ -194,6 +194,12 @@ class Store:
                 place[sha] = lot
                 if stamp and stamp == _stamp(entry):
                     continue                         # nothing it is made of changed: not read
+                if not stamp and _stamp(entry):
+                    # Stored before stamps were kept: taken as it is, its stamp recorded, never read.
+                    # Reading the 1.27 million known texts once to check them held the export for
+                    # over 7 hours on 2026-12-14 (one random read each, the memory full).
+                    restamp[sha] = (digest, _stamp(entry))
+                    continue
                 plain = _plain(entry)
                 new_digest = _entry_digest(plain)
                 if digest != new_digest:

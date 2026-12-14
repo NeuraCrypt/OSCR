@@ -170,8 +170,8 @@ def test_a_file_that_merely_left_the_export_stays_and_its_lot_does_not_change(tm
 
 def test_a_known_lazy_entry_with_its_stamp_is_not_read(tmp_path):
     """A lot entry given lazily (catalog.script_lots since 2026-12-13) is read only when its lot must
-    be written: once for a new file, once to learn the stamp of a file stored before stamps, never
-    after."""
+    be written: once for a new file, never for a file stored before stamps (its stamp is recorded),
+    and again only when what it is made of changes."""
     store = Store.at(tmp_path / "s")
     store.update(texts(1))                                  # stored before stamps were kept
     reads: list[int] = []
@@ -183,7 +183,8 @@ def test_a_known_lazy_entry_with_its_stamp_is_not_read(tmp_path):
         return scriptlots.LazyEntry(load, "Python", 1, False, "rule")
 
     place, _ = store.update({sha(1): lazy(1), sha(2): lazy(2)})
-    assert sorted(reads) == [1, 2] and place == {sha(1): "00", sha(2): "00"}
+    # The new file is read; the one stored before stamps is taken as it is, its stamp recorded.
+    assert reads == [2] and place == {sha(1): "00", sha(2): "00"}
     before = lot_files(store)
     reads.clear()
     place, said = store.update({sha(1): lazy(1), sha(2): lazy(2)})
