@@ -55,7 +55,7 @@ from pathlib import Path
 
 from . import align
 
-METHOD = "rules-v1"
+METHOD = "rules-v2"
 
 #: The kinds of parameter, and the one unit each is stored in.
 UNITS = {
@@ -152,7 +152,7 @@ _SPACES = {ord(c): " " for c in "      "}
 _MICRO = {ord("μ"): "µ"}
 
 _N = r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)"
-_INT = r"\d{1,3}(?:[, ]\d{3})+|\d+"
+_INT = r"10\^\d{1,2}|\d{1,3}(?:[, ]\d{3})+|\d+"  # 10^4: a superscript power, see paragraphs()
 _SEP = r"\s*(?:–|-|to|and|until)\s*"
 _HZ = r"(k?hz)\b"
 _T = r"(milliseconds?|msec|ms|seconds?|sec|s)\b"
@@ -162,7 +162,10 @@ _NOT_HIGH = r"(?:(?!high[- ]?pass|highpass)[^.;])"
 
 
 def _num(s: str) -> float:
-    return float(s.replace(",", "").replace(" ", ""))
+    s = s.replace(",", "").replace(" ", "")
+    if s.startswith("10^"):
+        return float(10 ** int(s[3:]))
+    return float(s)
 
 
 def _hz(value: str, unit: str) -> float:
@@ -235,14 +238,15 @@ _SAMPLING = (
     re.compile(r"(?:sampled|digiti[sz]ed|recorded|acquired)\s+(?:at|with)\s+(?:a\s+(?:sampling\s+)?"
                r"(?:rate|frequency)\s+of\s+)?(" + _N + r")\s*" + _HZ),
 )
-_RANGE_T = r"(" + _N + r")\s*(?:" + _T + r")?" + _SEP + r"(" + _N + r")\s*" + _T
+# A range's start may be "- 500 ms": the minus sign set apart from its number (not after a number).
+_RANGE_T = r"((?<![\d.]\s)(?:-\s)?" + _N + r")\s*(?:" + _T + r")?" + _SEP + r"(" + _N + r")\s*" + _T
 _BASELINE = (
     re.compile(r"baseline\b[^.;]{0,50}?" + _RANGE_T),
     re.compile(r"(" + _N + r")\s*" + _T + r"\s*(?:pre-?stimulus|prestimulus|pre-?stimulus onset|before (?:the )?"
                r"(?:stimulus|onset|cue|target)|prior to (?:the )?(?:stimulus|onset))[^.;]{0,40}?baseline"),
     re.compile(r"baseline\b[^.;]{0,40}?(" + _N + r")\s*" + _T + r"\s*(?:pre-?stimulus|prestimulus|before|prior)"),
 )
-_EPOCH_WORD = re.compile(r"epoch|segment|time[- ]locked|trials? (?:were )?(?:extracted|cut)|windows? (?:of|from)")
+_EPOCH_WORD = re.compile(r"epoch|segment|time[- ]locked|trials? (?:were )?(?:extracted|cut)")
 _EPOCH = (
     re.compile(_RANGE_T),
     re.compile(r"(" + _N + r")\s*" + _T + r"\s*(?:before|pre-?stimulus|prestimulus|prior to)[^.;]{0,40}?"
@@ -273,88 +277,120 @@ _REJECT = re.compile(r"(?:±|\+/-|exceed\w*|above|greater than|larger than|more 
 _REJECT_WORD = re.compile(r"reject|artifact|artefact|exclud|exceed|remov|discard|mark")
 
 
+# A sentence about another signal than the brain's (and naming none of the brain's) states no EEG/MEG setting.
+_OTHER_SIGNAL = re.compile(r"eye[- ]?track|eyelink|pupil|\bgaze\b|saccad|subjective|ratings?\b|questionnaire|"
+                           r"behaviou?r|reaction times?|skin conductance|\bscr\b|\beda\b|\bgsr\b|electroderm|\becg\b|"
+                           r"\bekg\b|heart|cardiac|respirat|\bemg\b|electromyo|acceleromet|\bfmri\b|\bbold\b|"
+                           r"\bfnirs\b|simulat|synthetic")
+_NEURAL = re.compile(r"\beeg\b|\bmeg\b|\bieeg\b|\bseeg\b|\becog\b|\blfp\b|electroenceph|magnetoenceph|neural|"
+                     r"neuron|cortical|scalp|electrode|sensor|brain")
+# A filter of the recording device (hardware, online, anti-aliasing) is no step of the analysis code.
+_ACQUISITION = re.compile(r"hardware|\bonline\b|amplifier|anti-?alias|prior to (?:sampling|digiti)|"
+                          r"during (?:the )?(?:recording|acquisition)|(?:acquisition|recording) filter")
+_FILTER_KINDS = frozenset({"highpass", "lowpass", "notch"})
+# An alpha stated for a power analysis (the sample size) is no threshold of the analysis code.
+_POWER_ANALYSIS = re.compile(r"power analys|statistical power|sample size|g\*power|\bpower\b[^.;]{0,40}?"
+                             r"(?:0?\.\d|\d+\s*%)")
+
+
 def _paper_params(index: int, text: str) -> list[Param]:
     """The settings one paragraph states, in their kind's unit."""
     out: list[Param] = []
     for raw in _sentences(text):
-        s = _Sentence(_normalize(raw))
-        t = s.text
+        found = _sentence_params(index, raw)
+        t = _normalize(raw)
+        if _OTHER_SIGNAL.search(t) and not _NEURAL.search(t):
+            continue
+        if _ACQUISITION.search(t):
+            found = [p for p in found if p.kind not in _FILTER_KINDS]
+        if _POWER_ANALYSIS.search(t):
+            found = [p for p in found if p.kind != "alpha"]
+        out += found
+    return out
 
-        def add(kind: str, values: tuple[float | None, ...], m: re.Match[str], rule: str,
-                strength: str = "strong", s: _Sentence = s) -> None:
-            out.append(Param(kind, values, _phrase(s.text, m), rule, strength, index))
-            s.take(m)
 
-        for rx in _BAND:
-            for m in rx.finditer(t):
-                if not s.free(m):
-                    continue
-                lo, hi = _hz(m.group(1), m.group(3)), _hz(m.group(2), m.group(3))
-                if 0 <= lo < hi:
-                    add("highpass", (lo,), m, "paper.bandpass")
-                    out.append(Param("lowpass", (hi,), _phrase(t, m), "paper.bandpass", "strong", index))
-        for kind, rxs in (("highpass", _HIGH), ("lowpass", _LOW)):
-            for rx in rxs:
-                for m in rx.finditer(t):
-                    if s.free(m):
-                        add(kind, (_hz(m.group(1), m.group(2)),), m, f"paper.{kind}")
-        for rx in _NOTCH:
-            for m in rx.finditer(t):
-                v = _hz(m.group(1), m.group(2))
-                if s.free(m) and 40 <= v <= 70:  # the mains frequency, not a harmonic
-                    add("notch", (v,), m, "paper.notch")
-        for rx in _RESAMPLE:
+def _sentence_params(index: int, raw: str) -> list[Param]:
+    """The settings one sentence states, in their kind's unit."""
+    out: list[Param] = []
+    s = _Sentence(_normalize(raw))
+    t = s.text
+
+    def add(kind: str, values: tuple[float | None, ...], m: re.Match[str], rule: str,
+            strength: str = "strong", s: _Sentence = s) -> None:
+        out.append(Param(kind, values, _phrase(s.text, m), rule, strength, index))
+        s.take(m)
+
+    for rx in _BAND:
+        for m in rx.finditer(t):
+            if not s.free(m):
+                continue
+            lo, hi = _hz(m.group(1), m.group(3)), _hz(m.group(2), m.group(3))
+            if 0 <= lo < hi:
+                add("highpass", (lo,), m, "paper.bandpass")
+                out.append(Param("lowpass", (hi,), _phrase(t, m), "paper.bandpass", "strong", index))
+    for kind, rxs in (("highpass", _HIGH), ("lowpass", _LOW)):
+        for rx in rxs:
             for m in rx.finditer(t):
                 if s.free(m):
-                    add("resample", (_hz(m.group(1), m.group(2)),), m, "paper.resample")
-        for rx in _SAMPLING:
-            for m in rx.finditer(t):
-                v = _hz(m.group(1), m.group(2))
-                if s.free(m) and v >= 50:
-                    add("sampling", (v,), m, "paper.sampling")
-        for n, rx in enumerate(_BASELINE):
+                    add(kind, (_hz(m.group(1), m.group(2)),), m, f"paper.{kind}")
+    for rx in _NOTCH:
+        for m in rx.finditer(t):
+            v = _hz(m.group(1), m.group(2))
+            if s.free(m) and 40 <= v <= 70:  # the mains frequency, not a harmonic
+                add("notch", (v,), m, "paper.notch")
+    for rx in _RESAMPLE:
+        for m in rx.finditer(t):
+            v = _hz(m.group(1), m.group(2))
+            if s.free(m) and v >= 50:
+                add("resample", (v,), m, "paper.resample")
+    for rx in _SAMPLING:
+        for m in rx.finditer(t):
+            v = _hz(m.group(1), m.group(2))
+            if s.free(m) and v >= 50:
+                add("sampling", (v,), m, "paper.sampling")
+    for n, rx in enumerate(_BASELINE):
+        for m in rx.finditer(t):
+            if not s.free(m):
+                continue
+            if n == 0:
+                unit = m.group(4)
+                a, b = _sec(m.group(1), m.group(2) or unit), _sec(m.group(3), unit)
+                if a < b:
+                    add("baseline", (a, b), m, "paper.baseline")
+            else:
+                add("baseline", (-abs(_sec(m.group(1), m.group(2))), 0.0), m, "paper.baseline-before")
+    if _EPOCH_WORD.search(t):
+        for n, rx in enumerate(_EPOCH):
             for m in rx.finditer(t):
                 if not s.free(m):
                     continue
                 if n == 0:
                     unit = m.group(4)
                     a, b = _sec(m.group(1), m.group(2) or unit), _sec(m.group(3), unit)
-                    if a < b:
-                        add("baseline", (a, b), m, "paper.baseline")
                 else:
-                    add("baseline", (-abs(_sec(m.group(1), m.group(2))), 0.0), m, "paper.baseline-before")
-        if _EPOCH_WORD.search(t):
-            for n, rx in enumerate(_EPOCH):
-                for m in rx.finditer(t):
-                    if not s.free(m):
-                        continue
-                    if n == 0:
-                        unit = m.group(4)
-                        a, b = _sec(m.group(1), m.group(2) or unit), _sec(m.group(3), unit)
-                    else:
-                        a, b = -abs(_sec(m.group(1), m.group(2))), _sec(m.group(3), m.group(4))
-                    if a < b and b - a <= 60:
-                        add("epoch", (a, b), m, "paper.epoch")
-        for rx in _ICA:
-            for m in rx.finditer(t):
-                v = int(m.group(1))
-                if s.free(m) and 2 <= v <= 512 and not _ICA_NOT.match(t[m.end():m.end() + 60]):
-                    add("ica_components", (float(v),), m, "paper.ica", "weak")
-        for rx in _ALPHA:
-            for m in rx.finditer(t):
-                v = _num(m.group(1))
-                if s.free(m) and 0 < v <= 0.1:
-                    add("alpha", (v,), m, "paper.alpha", "weak")
-        for rx in _PERM:
-            for m in rx.finditer(t):
-                v = _num(m.group(1))
-                if s.free(m) and v >= 10:
-                    add("permutations", (v,), m, "paper.permutations")
-        if _REJECT_WORD.search(t):
-            for m in _REJECT.finditer(t):
-                v = abs(_num(m.group(1)))
-                if s.free(m) and 5 <= v <= 5000:
-                    add("reject", (v,), m, "paper.reject")
+                    a, b = -abs(_sec(m.group(1), m.group(2))), _sec(m.group(3), m.group(4))
+                if a < b and b - a <= 60:
+                    add("epoch", (a, b), m, "paper.epoch")
+    for rx in _ICA:
+        for m in rx.finditer(t):
+            v = int(m.group(1))
+            if s.free(m) and 2 <= v <= 512 and not _ICA_NOT.match(t[m.end():m.end() + 60]):
+                add("ica_components", (float(v),), m, "paper.ica", "weak")
+    for rx in _ALPHA:
+        for m in rx.finditer(t):
+            v = _num(m.group(1))
+            if s.free(m) and 0 < v <= 0.1:
+                add("alpha", (v,), m, "paper.alpha", "weak")
+    for rx in _PERM:
+        for m in rx.finditer(t):
+            v = _num(m.group(1))
+            if s.free(m) and v >= 10:
+                add("permutations", (v,), m, "paper.permutations")
+    if _REJECT_WORD.search(t):
+        for m in _REJECT.finditer(t):
+            v = abs(_num(m.group(1)))
+            if s.free(m) and 5 <= v <= 5000:
+                add("reject", (v,), m, "paper.reject")
     return out
 
 
@@ -692,8 +728,8 @@ def _code_params(f: _File) -> list[Param]:
         v, how = f.value(args[4] if len(args) > 4 else None)
         if v and v[0] is not None:
             add("reject", (abs(v[0]),), off, "code.eeglab.thresh", how)
-    for m in re.finditer(r"\b(?:p|pval|p_val|pvals|p_vals|pvalue|p_value|pvalues|p_values)\w*\s*<=?\s*(" + _CN + r")",
-                         f.text):
+    for m in re.finditer(r"\b(?:p|pval|p_val|pvals|p_vals|pvalue|p_value|pvalues|p_values|p_corr|p_fdr|pcorr|p_adj)"
+                         r"\b(?:\[[^\]\n]{0,20}\])?\s*<=?\s*(" + _CN + r")", f.text):
         v = float(m.group(1))
         if 0 < v <= 0.1:
             add("alpha", (v,), m.start(), "code.p-threshold", "weak")
@@ -713,7 +749,7 @@ def _code_params(f: _File) -> list[Param]:
          lambda v: v if len(v) == 2 else None),
         (r"cfg\.numcomponent|n_components|n_comp|ncomp|num_components", "ica_components",
          lambda v: v if len(v) == 1 and (v[0] or 0) >= 2 and float(v[0]).is_integer() else None),
-        (r"cfg\.alpha|alpha|alpha_level|sig_level|significance_level|p_thresh|p_threshold|pthresh", "alpha",
+        (r"cfg\.alpha|alpha|alpha_level|sig_level|significance_level", "alpha",
          lambda v: v if len(v) == 1 and 0 < (v[0] or 0) <= 0.1 else None),
         (r"cfg\.numrandomization|n_permutations|n_perm|nperm|num_perm|n_perms|nperms|n_shuffles|num_permutations",
          "permutations", lambda v: v if len(v) == 1 and (v[0] or 0) >= 10 else None),
@@ -828,6 +864,22 @@ def _distinct(params: list[Param]) -> list[Param]:
     return out
 
 
+# Code that is not the study's own analysis: examples, demonstrations, unit tests, bundled libraries,
+# simulations (on top of the alignment's own skipped folders, align._SKIP_PATH). By folder, never by a file
+# named *_test: in a study's code that is often a statistical test.
+NOT_THE_STUDY = re.compile(
+    r"(?:^|/)(?:examples?|demos?|tutorials?|tests?|testing|external[\w-]+|dependencies|simulations?|synthetic[\w-]*|"
+    r"numerical_sim[\w-]*|brainstorm\d*|mne[-_]python)(?:/|$)|(?:^|/)demo[_-][^/]*$",
+    re.I)
+# A power of ten written in superscript (10<sup>4</sup>) loses its exponent in the plain text: kept as 10^4.
+_SUP_POWER = re.compile(r"\b10\s*<sup>\s*(\d{1,2})\s*</sup>")
+
+
+def paragraphs(xml: str) -> list[align.Paragraph]:
+    """The paper's paragraphs as the alignment numbers them, a superscript power of ten kept."""
+    return align.paper_paragraphs(_SUP_POWER.sub(r"10^\1", xml))
+
+
 def review(paragraphs: list[align.Paragraph], files: list[dict], pairs: Iterable[dict]) -> list[Finding]:
     """The findings of one paper: its paragraphs, its code files (dicts with repo, path, language,
     text) and the aligned pairs (dicts with pair, paragraph, repo, path, start_line, end_line)."""
@@ -835,7 +887,8 @@ def review(paragraphs: list[align.Paragraph], files: list[dict], pairs: Iterable
     code_by_file: dict[tuple[str, str], list[Param]] = {}
     for fd in files:
         text = fd.get("text") or ""
-        if not text or len(text.encode("utf-8", "ignore")) > MAX_FILE_BYTES or align._SKIP_PATH.search(fd["path"]):
+        if (not text or len(text.encode("utf-8", "ignore")) > MAX_FILE_BYTES or align._SKIP_PATH.search(fd["path"])
+                or NOT_THE_STUDY.search(fd["path"])):
             continue
         code_by_file[(fd["repo"], fd["path"])] = _code_params(_File(fd["repo"], fd["path"], fd.get("language") or "",
                                                                     text))
@@ -1001,7 +1054,7 @@ def run(source: sqlite3.Connection, out: sqlite3.Connection, cache: Path | str, 
         pairs = [dict(r) for r in source.execute(
             "SELECT pair, paragraph, repo, path, start_line, end_line FROM alignment WHERE article_id = ? ORDER BY pair",
             (a["id"],))]
-        found = review(align.paper_paragraphs(xml), code_files(source, a["id"]), pairs)
+        found = review(paragraphs(xml), code_files(source, a["id"]), pairs)
         save(out, a["id"], a["doi"], "reviewed", found)
         tally["reviewed"] += 1
         for f in found:

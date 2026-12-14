@@ -304,7 +304,7 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
             if art not in texts:
                 row = source.execute("SELECT id, fulltext_id, pmcid FROM article WHERE id = ?", (art,)).fetchone()
                 xml = findings.cached_fulltext(cache, row) if row else None
-                texts[art] = align.paper_paragraphs(xml) if xml else None
+                texts[art] = findings.paragraphs(xml) if xml else None
                 files[art] = {(d["repo"], d["path"]): d["text"] for d in findings.code_files(source, art)}
             paras = {p.index: p.text for p in texts[art] or []}
             code = files[art].get((f["repo"], f["path"]))

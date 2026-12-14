@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 
@@ -323,3 +324,91 @@ def test_every_action_parses_through_the_harvesters_parser(harvest, tmp_path, ca
     assert cli.main(base + ["second-read", *out, "--model", "m", "--ollama", "http://127.0.0.1:9",
                             "--nightly-lock", str(tmp_path / "lock")]) == 0
     assert "findings written to" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------- rules-v2: the errors of the 50 hand labels
+
+
+def test_a_sentence_about_another_signal_states_no_eeg_setting():
+    assert paper("Pupil size was recorded using an EyeLink 1000 (sampling rate: 1000 Hz).") == {}
+    assert paper("Subjective reports were downsampled to 1 Hz by averaging windows.") == {}
+    # Naming the brain's signal too, the sentence counts.
+    assert paper("Both EEG and ECG underwent 50 Hz notch filtering.") == {"notch": {(50.0,)}}
+
+
+def test_the_recording_devices_filter_is_not_the_analysis_filter():
+    got = paper("Signals were recorded at a sampling rate of 2048 Hz with a 0.3-500 Hz hardware bandpass filter.")
+    assert got == {"sampling": {(2048.0,)}}
+    assert paper("The signals underwent band-pass filtering between 0.01 and 330 Hz prior to sampling.") == {}
+    assert paper("Data were band-pass filtered offline between 0.1 and 30 Hz.") == {"highpass": {(0.1,)},
+                                                                                  "lowpass": {(30.0,)}}
+
+
+def test_the_alpha_of_a_power_analysis_is_not_the_analysis_threshold():
+    assert paper("Power (0.80) with an alpha level of 0.05 gave a sample size of 32.") == {}
+    assert paper("The significance level was set at alpha = 0.05.") == {"alpha": {(0.05,)}}
+
+
+def test_a_superscript_power_of_ten_and_a_minus_sign_set_apart():
+    xml = ("<article><body><sec><title>Methods</title><p>To obtain test distributions, we implemented "
+           "10<sup>4</sup> permutations.</p></sec></body></article>")
+    paras = findings.paragraphs(xml)
+    assert any("10^4" in p.text for p in paras)
+    assert paper("We implemented 10^4 permutations.") == {"permutations": {(10000.0,)}}
+    assert paper("The data were epoched into - 500 ms to 1900 ms after the stimuli.")["epoch"] == {(-0.5, 1.9)}
+    assert paper("Epochs from 100 - 500 ms were extracted.") .get("epoch") == {(0.1, 0.5)}
+
+
+def test_measurement_windows_are_not_epochs_and_slow_resampling_is_not_the_eeg():
+    assert "epoch" not in paper("We analyzed three time windows from 400-600 ms and 800-1000 ms.")
+    assert paper("Ratings were resampled to 2 Hz.") == {}
+
+
+def test_a_comparison_of_a_time_is_not_a_p_value_threshold():
+    assert code("if peak_time < 0.1:\n    pass\n") == {}
+    assert code("if p < 0.05:\n    pass\n") == {"alpha": {(0.05,)}}
+    assert code("p_threshold = 0.05\n") == {}
+
+
+@pytest.mark.parametrize("path", ["examples/example_1.ipynb", "software/brainstorm3/python/demo_matlab.m",
+                                  "pkg/tests/test_filters.py", "external_dependencies/permutest/permutest.m",
+                                  "numerical_sim/make_synthetic_data.py"])
+def test_code_that_is_not_the_studys_analysis_is_left_out(path):
+    assert findings.NOT_THE_STUDY.search(path)
+
+
+@pytest.mark.parametrize("path", ["preprocessing.m", "analysis/stats/cluster_test.py", "code/Fig2e_SOs.m",
+                                  "stats/test_permutation.m"])
+def test_the_studys_own_code_is_kept(path):
+    assert not findings.NOT_THE_STUDY.search(path)
+
+
+def test_a_new_version_is_measured_on_the_old_labels(harvest, tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "findings_eval", Path(__file__).resolve().parents[1] / "tools" / "findings_eval.py")
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    path, cache = harvest
+    out = findings.open_out(tmp_path / "f.db")
+    findings.run(findings.open_source(path), out, cache, modalities=[])
+    sheet = tmp_path / "sample.csv"
+    findings.sample(out, sheet, n=10)
+    rows = list(csv.DictReader(sheet.open()))
+    for r in rows:
+        r["label"] = "wrong" if r["verdict"] == "gap" else "right"
+    with sheet.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=findings.SAMPLE_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    out.close()
+    report = ev.evaluate(str(sheet), str(tmp_path / "f.db"))
+    assert "lost right: 0" in report and "WORSE" not in report
+    assert all("-> kept" in line for line in report.splitlines() if "labelled" in line and "->" in line)
+    # The same finding gone from the new rules' file: a wrong one is fixed.
+    con = sqlite3.connect(tmp_path / "f.db")
+    con.execute("DELETE FROM finding WHERE verdict = 'gap'")
+    con.commit()
+    con.close()
+    again = ev.evaluate(str(sheet), str(tmp_path / "f.db"))
+    assert "-> gone" in again and "WORSE" not in again
