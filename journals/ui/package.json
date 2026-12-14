@@ -1,0 +1,14 @@
+{
+  "name": "oscr-journals-ui",
+  "private": true,
+  "description": "OSCR Journals: the interface, locked on 2026-12-14 (see ../README.md). Versions are exact on purpose.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "dependencies": {
+    "@springernature/elements": "0.0.1-alpha.24",
+    "handlebars": "4.7.10",
+    "sass": "1.109.0"
+  }
+}

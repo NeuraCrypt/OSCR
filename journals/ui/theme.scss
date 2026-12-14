@@ -1,0 +1,59 @@
+// The journals' one stylesheet. Elements (Springer Nature's MIT design system, pinned) gives the structure and the
+// components; OSCR gives its own identity on top: its own colours, open fonts only (Lora, Source Sans Pro). Locked 2026-12-14.
+@import 'node_modules/@springernature/elements/themes/nature/scss/core';
+@import 'node_modules/@springernature/elements/themes/nature/scss/enhanced';
+@import 'node_modules/@springernature/elements/themes/nature/scss/utilities';
+@import 'node_modules/@springernature/elements/components/eds-c-header/index';
+@import 'node_modules/@springernature/elements/components/eds-c-hero/index';
+@import 'node_modules/@springernature/elements/components/eds-c-breadcrumbs/index';
+@import 'node_modules/@springernature/elements/components/eds-c-card-composable/index';
+@import 'node_modules/@springernature/elements/components/eds-c-button/index';
+@import 'node_modules/@springernature/elements/components/eds-c-tag/index';
+@import 'node_modules/@springernature/elements/components/eds-c-status-message/index';
+@import 'node_modules/@springernature/elements/components/eds-c-footer/index';
+@import 'node_modules/@springernature/elements/components/eds-l-grid/index';
+@import 'node_modules/@springernature/elements/components/eds-l-stack/index';
+@import 'node_modules/@springernature/elements/components/eds-l-with-sidebar/index';
+@import 'node_modules/@springernature/elements/components/eds-l-cluster/index';
+@import 'node_modules/@springernature/elements/components/eds-c-badge/index';
+
+@font-face { font-family: 'Lora'; src: url('fonts/Lora-Regular.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Lora'; src: url('fonts/Lora-Bold.woff2') format('woff2'); font-weight: bold; font-display: swap; }
+@font-face { font-family: 'Lora'; src: url('fonts/Lora-Italic.woff2') format('woff2'); font-style: italic; font-display: swap; }
+@font-face { font-family: 'Source Sans Pro'; src: url('fonts/SourceSansPro-var.woff2') format('woff2-variations'), url('fonts/SourceSansPro-Regular.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Source Sans Pro'; src: url('fonts/SourceSansPro-Bold.woff2') format('woff2'); font-weight: bold; font-display: swap; }
+
+:root, [data-theme='nature'] {
+  --brand-color-default: #073f8c;
+  --brand-color-strong: #05305f;
+  --brand-color-accent: #3d6fb4;
+  --brand-color-subtle: #d6e2f3;
+  --brand-color-pale: #f2f6fb;
+  --typography-font-family-default: 'Source Sans Pro', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --typography-font-family-long-text: 'Lora', Georgia, serif;
+  --typography-heading-font-family: 'Lora', Georgia, serif;
+}
+body { font-family: var(--typography-font-family-default); }
+h1, h2, h3, .eds-c-hero__title, .eds-c-card-composable__title { font-family: 'Lora', Georgia, serif; }
+.eds-c-hero.oscr-hero { background: #073f8c; color: #fff; }
+.eds-c-hero.oscr-hero .eds-c-hero__title, .eds-c-hero.oscr-hero .eds-c-hero__subtitle,
+.eds-c-hero.oscr-hero .eds-c-hero__metadata-list-text, .eds-c-hero.oscr-hero .eds-c-hero__metadata-list-description { color: #fff; }
+.eds-c-header__brand img { height: 28px; width: auto; }
+.demo-note { background: #fff7d6; border-bottom: 1px solid #e2c76b; padding: 6px 16px; font-size: .875rem; text-align: center; }
+.u-container { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+.section-title { font-family: 'Lora', Georgia, serif; font-size: 1.5rem; margin: 32px 0 16px; border-bottom: 2px solid #073f8c; padding-bottom: 6px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; list-style: none; padding: 0; }
+.score { font-family: 'Lora', Georgia, serif; font-size: 3rem; line-height: 1; color: #073f8c; margin: 0; }
+.findings { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.findings th, .findings td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dbdfe6; vertical-align: top; }
+.findings code { font-size: .9rem; }
+.verdict-ok { color: #1a7f37; font-weight: bold; }
+.verdict-gap { color: #b3261e; font-weight: bold; }
+.layout { display: grid; grid-template-columns: 1fr 300px; gap: 32px; }
+.panel { border: 1px solid #dbdfe6; padding: 16px; margin-bottom: 16px; }
+.panel h3 { margin-top: 0; font-size: 1.125rem; }
+.cite { font-family: 'Lora', Georgia, serif; font-style: italic; background: #f2f6fb; padding: 12px; }
+.eds-c-hero__content { padding-top: 40px; padding-bottom: 40px; }
+main > .u-container { padding-top: 32px; padding-bottom: 56px; }
+.eds-c-header__container, .eds-c-header__nav-container, .eds-c-footer__container { max-width: 1200px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; box-sizing: border-box; }
+.eds-c-hero__metadata-list-text { font-weight: bold; }
