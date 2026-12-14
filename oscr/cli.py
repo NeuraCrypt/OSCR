@@ -376,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
 
     jo = sp.add_parser("journals", help="OSCR Journals: a Zenodo DOI for each level-2 report (sandbox by default)")
     jo.add_argument("action", choices=["deposit"])
-    jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://oscr-journals.yannbellec-b.workers.dev"))
+    jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
     jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
     jo.add_argument("--community", default=cfg.get("OSCR_JOURNALS_COMMUNITY", ""))
     jo.add_argument("--dry-run", action="store_true", help="show what would be deposited, send nothing")

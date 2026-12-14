@@ -119,10 +119,12 @@ reviewers, a candidate, one published report and one dossier under review; never
 **Putting it online (the owner, once)**: `sh tools/setup_journals.sh`. It builds the pages, creates the
 database and writes its id into `wrangler.toml`, deploys, makes `SESSION_KEY`, asks for the ORCID client id
 and secret (pasted, never shown; the registry's ORCID application can serve once its redirect addresses
-include `https://<journals address>/api/auth/orcid/callback`), `ORCID_ISSUER` and `EDITOR_ORCIDS`. A
-subdomain (`journals.openscicode.org`) is one line of `wrangler.toml`, the owner's choice.
+include `https://<journals address>/api/auth/orcid/callback`), `ORCID_ISSUER` and `EDITOR_ORCIDS`. The
+address is `journals.openscicode.org` (one line of `wrangler.toml`, decided 2026-12-14); the ORCID
+application lists its callback, `https://journals.openscicode.org/api/auth/orcid/callback`.
 
-**Online since 2026-12-14** at https://oscr-journals.yannbellec-b.workers.dev (database `oscr_journals`,
+**Online since 2026-12-14** at https://journals.openscicode.org (first at
+https://oscr-journals.yannbellec-b.workers.dev, which still answers; database `oscr_journals`,
 id in `wrangler.toml`). The sign-in needs an ORCID application on the real ORCID (orcid.org): the registry's
 own application is on ORCID's sandbox, where real iDs do not exist.
 

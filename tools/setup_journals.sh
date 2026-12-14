@@ -106,7 +106,7 @@ fi
 
 say "5/6 ORCID sign-in"
 echo "In ORCID's developer tools, the application's redirect addresses must include:"
-echo "  ${url:-https://oscr-journals.<your-account>.workers.dev}/api/auth/orcid/callback"
+echo "  https://journals.openscicode.org/api/auth/orcid/callback"
 echo "Paste each value (Enter alone keeps the current one; nothing is shown):"
 ask_secret ORCID_CLIENT_ID
 ask_secret ORCID_CLIENT_SECRET

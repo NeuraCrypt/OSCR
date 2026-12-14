@@ -5,9 +5,10 @@
 name = "oscr-journals"
 compatibility_date = "2026-09-01"
 main = "worker/index.ts"
+# The public address (decided 2026-12-14): a subdomain of openscicode.org, free on the same zone.
+# The workers.dev address keeps answering, so links and sign-ins made before still work.
 workers_dev = true
-# The public address, once the owner chooses it (a subdomain of openscicode.org, free on the same zone):
-# routes = [{ pattern = "journals.openscicode.org", custom_domain = true }]
+routes = [{ pattern = "journals.openscicode.org", custom_domain = true }]
 
 [assets]
 directory = "./ui/dist"
