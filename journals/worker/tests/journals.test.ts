@@ -1,0 +1,229 @@
+// OSCR Journals' Worker, end to end: sign-in, application, admission, a dossier through authors, two
+// independent reviewers, the editor's decision, the published report, its badge and the team page.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, test } from "node:test";
+import { OFFERED_EMAIL } from "../../../website/tests/account/mock.ts";
+import { agreement, score, type Dossier } from "../score.ts";
+import { IDS, ORIGIN, rows, everyText, world, type Browser, type World } from "./support.ts";
+
+const DEMO = JSON.parse(readFileSync(new URL("../../ui/demo-dossier.json", import.meta.url), "utf8")) as Dossier & { demo?: boolean };
+const many = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
+const JUST = "I read the paper's sentence, the lines of the code and the repository's files, and this is what I conclude about it.";
+
+function paperDossier(): Dossier {
+  const d = structuredClone(DEMO);
+  delete d.demo;
+  d.paper.doi = "10.1234/real.paper";
+  d.paper.authors_orcid = [IDS.author];
+  return d;
+}
+
+function application(over: Record<string, string> = {}) {
+  return {
+    answers: {
+      position: "Third-year PhD student, cognitive neuroscience",
+      field: many(50), code: many(90), review: many(45), motivation: many(130), exercise: many(160), conflicts: many(12), hours: "10",
+      ...over,
+    },
+    sponsor: "",
+    consents: { honour: true, term: true, signed: true, public: true },
+  };
+}
+
+let w: World;
+let editor: Browser, author: Browser, r1: Browser, r2: Browser, r3: Browser;
+beforeEach(async () => {
+  w = world();
+  [editor, author, r1, r2, r3] = [IDS.editor, IDS.author, IDS.r1, IDS.r2, IDS.r3].map((id) => w.browser(id));
+  for (const b of [editor, author, r1, r2, r3]) await b.signIn();
+});
+afterEach(() => w.restore());
+
+test("ORCID sign-in: one person a iD, no email address kept, the editor named by the environment", async () => {
+  const me = await editor.get("/api/me");
+  assert.equal(me.signed_in, true);
+  assert.equal(me.person.orcid, IDS.editor);
+  assert.equal(me.editor, true);
+  assert.equal((await r1.get("/api/me")).editor, false);
+  assert.equal(rows(w.db, "people").length, 5);
+  assert.ok(!everyText(w.db).includes(OFFERED_EMAIL), "the address ORCID offered is never kept");
+  await r1.signIn();
+  assert.equal(rows(w.db, "people").length, 5, "a second sign-in is the same person");
+  const anonymous = await w.browser().get("/api/me");
+  assert.deepEqual(anonymous, { signed_in: false, available: true });
+});
+
+test("a POST needs the journals' own Origin and the session's CSRF token", async () => {
+  assert.equal((await r1.post("/api/apply", application(), { csrf: null })).status, 403);
+  assert.equal((await r1.post("/api/apply", application(), { origin: "https://elsewhere.test" })).status, 403);
+  assert.equal((await w.browser().post("/api/apply", application(), { csrf: null })).status, 401);
+});
+
+test("the application is long on purpose: every answer has its minimum of words", async () => {
+  let res = await r1.post("/api/apply", application({ motivation: many(20) }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error.message, /Why you want to review/);
+  res = await r1.post("/api/apply", { ...application(), consents: { honour: true } });
+  assert.equal(res.status, 400);
+  res = await r1.post("/api/apply", { ...application(), sponsor: IDS.r1 });
+  assert.equal(res.status, 400, "no one sponsors themselves");
+  res = await r1.post("/api/apply", application({ code: many(85) + " write to me at jane.doe@example.org" }));
+  assert.equal(res.status, 200);
+  assert.equal((await r1.get("/api/me")).person.role, "candidate");
+  assert.ok(!everyText(w.db).includes("jane.doe@example.org"), "an address in a free text is masked");
+  // Only an editor reads and decides.
+  assert.equal((await r1.fetch("/api/editor/applications")).status, 403);
+  const list = await editor.get("/api/editor/applications");
+  assert.equal(list.applications.length, 1);
+  assert.equal((await editor.post("/api/editor/decide", { orcid: IDS.r1, decision: "accepted", cohort: "nope" })).status, 400);
+  assert.equal((await editor.post("/api/editor/cohort", { id: "ramon-y-cajal", name: "Santiago Ramon y Cajal" })).status, 200);
+  assert.equal((await editor.post("/api/editor/decide", { orcid: IDS.r1, decision: "accepted", cohort: "ramon-y-cajal" })).status, 200);
+  const cohorts = await editor.get("/api/editor/cohorts");
+  assert.deepEqual(cohorts.cohorts.map((c: { id: string; people: number }) => [c.id, c.people]), [["ramon-y-cajal", 1]]);
+  assert.equal((await r1.fetch("/api/editor/cohorts")).status, 403);
+  const me = await r1.get("/api/me");
+  assert.equal(me.person.role, "reviewer");
+  assert.equal(me.person.cohort, "ramon-y-cajal");
+  assert.ok(me.person.term_ends > Date.now() / 1000 + 180 * 86400, "a term of six months");
+  assert.equal((await r1.post("/api/apply", application())).status, 409, "a decided application stays decided");
+});
+
+async function admit(b: Browser) {
+  assert.equal((await b.post("/api/apply", application())).status, 200);
+  assert.equal((await editor.post("/api/editor/decide", { orcid: b.orcid, decision: "accepted", cohort: "ramon-y-cajal" })).status, 200);
+}
+
+async function upload(): Promise<number> {
+  const res = await editor.post("/api/editor/dossier", { dossier: paperDossier() });
+  assert.equal(res.status, 200);
+  return (await res.json()).id;
+}
+
+async function review(b: Browser, id: number, choose: (c: Dossier["cards"][number]) => string) {
+  const r = await b.get(`/api/review/${id}`);
+  for (const c of r.dossier.cards as Dossier["cards"]) {
+    assert.equal((await b.post(`/api/review/${id}/open`, { card: c.id })).status, 200);
+    assert.equal((await b.post(`/api/review/${id}/answer`, { card: c.id, answer: choose(c), justification: JUST })).status, 200);
+  }
+  return r;
+}
+
+test("a dossier from upload to report: authors, two independent reviewers, the editor, the public", async () => {
+  await editor.post("/api/editor/cohort", { id: "ramon-y-cajal", name: "Santiago Ramon y Cajal" });
+  await admit(r1);
+  await admit(r2);
+  assert.equal((await r1.post("/api/editor/dossier", { dossier: paperDossier() })).status, 403);
+  assert.equal((await editor.post("/api/editor/dossier", { dossier: DEMO })).status, 400, "the invented example is no paper");
+  assert.equal((await editor.post("/api/editor/dossier", { dossier: { format: "x" } })).status, 400);
+  const id = await upload();
+
+  // The authors answer first: the paper lists their ORCID iD.
+  const mine = await author.get("/api/author/dossiers");
+  assert.deepEqual(mine.dossiers.map((d: { id: number }) => d.id), [id]);
+  assert.equal((await r1.fetch(`/api/author/${id}`)).status, 404, "a reviewer is not an author");
+  assert.equal((await author.post(`/api/author/${id}/reply`, { fact: "f01", text: "We fixed the baseline in version 1.1 of the repository." })).status, 200);
+  assert.equal((await author.post(`/api/author/${id}/reply`, { fact: "f99", text: "x" })).status, 400);
+
+  // An author never reviews their own paper; only a reviewer in term is assigned.
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.author })).status, 409);
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r3 })).status, 409);
+  for (const b of [r1, r2]) assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: b.orcid })).status, 200);
+  assert.equal((await r1.get("/api/my/reviews")).reviews.length, 1);
+  assert.equal((await r3.fetch(`/api/review/${id}`)).status, 404, "a dossier is read only by its reviewers");
+
+  // While the authors have it, the reviewers cannot answer, and see no reply yet.
+  const early = await r1.get(`/api/review/${id}`);
+  assert.deepEqual(early.author_replies, []);
+  assert.equal((await r1.post(`/api/review/${id}/answer`, { card: "c01", answer: "detail", justification: JUST })).status, 409);
+  assert.equal((await editor.post("/api/editor/status", { dossier: id, status: "decided" })).status, 409, "no step is skipped");
+  assert.equal((await editor.post("/api/editor/status", { dossier: id, status: "review" })).status, 200);
+
+  // Reviewer 1.
+  const got = await r1.get(`/api/review/${id}`);
+  assert.equal(got.author_replies.length, 1, "the authors' replies are part of the evidence");
+  assert.equal((await r1.post(`/api/review/${id}/answer`, { card: "c01", answer: "detail", justification: "too short" })).status, 400);
+  assert.equal((await r1.post(`/api/review/${id}/answer`, { card: "c01", answer: "maybe", justification: JUST })).status, 400);
+  const first = (c: Dossier["cards"][number]) => c.options[1].value;
+  await review(r1, id, first);
+  assert.equal((await r1.post(`/api/review/${id}/answer`, { card: "c01", answer: "no_effect", justification: JUST })).status, 409, "written once");
+  assert.equal((await r1.post(`/api/review/${id}/flag`, { fact: "f02", why: "The test of the paper is in stats_final.py, with 1,000 permutations." })).status, 200);
+  assert.equal((await r1.post(`/api/review/${id}/finish`, { assessment: many(50), name: "Reviewer One", honour: true })).status, 400);
+  assert.equal((await r1.post(`/api/review/${id}/finish`, { assessment: many(120), name: "Reviewer One", honour: false })).status, 400);
+  const fin = await r1.post(`/api/review/${id}/finish`, { assessment: many(120), name: "Reviewer One", honour: true });
+  assert.equal(fin.status, 200);
+  const expected = score(paperDossier(), { c01: "detail", c02: "minor", c03: "doubtful", c04: "with_effort" });
+  assert.equal((await fin.json()).score.score, expected.score);
+
+  // Reviewer 2 answers alone: they never see reviewer 1's answers.
+  const r2view = await r2.get(`/api/review/${id}`);
+  assert.deepEqual(r2view.answers, []);
+  assert.deepEqual(r2view.flags, []);
+  await review(r2, id, (c) => (c.id === "c01" ? c.options[1].value : c.options[0].value));
+  assert.equal((await r2.post(`/api/review/${id}/finish`, { assessment: many(110), missed: "", name: "Reviewer Two", honour: true })).status, 200);
+
+  // The editor reads everything, decides, publishes.
+  const view = await editor.get(`/api/editor/dossier/${id}`);
+  assert.equal(view.reviewers.length, 2);
+  assert.equal(view.agreement, 25, "the two reviewers agree on 1 of the 4 questions");
+  assert.equal((await editor.post("/api/editor/publish", { dossier: id, level: 2, summary: many(40) })).status, 409, "decided first");
+  assert.equal((await editor.post("/api/editor/status", { dossier: id, status: "decided" })).status, 200);
+  assert.equal((await editor.post("/api/editor/publish", { dossier: id, level: 2, summary: "short" })).status, 400);
+  const pub = await editor.post("/api/editor/publish", { dossier: id, level: 2, summary: many(40) });
+  assert.equal(pub.status, 200);
+  const reportId = (await pub.json()).report;
+  assert.match(reportId, /^OSCR-CR-\d{4}-0001$/);
+
+  // The public record, without signing in.
+  const anyone = w.browser();
+  const list = await anyone.get("/api/reports");
+  assert.equal(list.total, 1);
+  const report = await anyone.get(`/api/reports/${reportId}`);
+  assert.equal(report.level, 2);
+  assert.equal(report.reviews.length, 2);
+  assert.deepEqual(report.reviews.map((r: { name: string }) => r.name).sort(), ["Reviewer One", "Reviewer Two"]);
+  assert.equal(report.facts.find((f: { id: string }) => f.id === "f02").marked_wrong, 1);
+  assert.equal(report.author_replies.length, 1);
+  assert.match(report.sentence, new RegExp(`report ${reportId}`));
+  assert.ok(report.facts.some((f: { sentence: string }) => f.sentence), "an open licence: the paper's sentences are shown");
+  assert.ok(!JSON.stringify(report).includes("raw.filter"), "the code's lines never leave in a report");
+  assert.deepEqual((await anyone.get(`/api/reports/by-doi/${encodeURIComponent("10.1234/REAL.paper")}`)).id, reportId);
+  const badge = await anyone.fetch(`/badge/${reportId}.svg`);
+  assert.equal(badge.status, 200);
+  assert.match(await badge.text(), /OSCR Journals.*code peer reviewed, \d+/);
+  assert.equal((await anyone.fetch("/badge/OSCR-CR-2026-9999.svg")).status, 404);
+  const teamPage = await anyone.get("/api/team");
+  assert.equal(teamPage.people.length, 2);
+  assert.ok(teamPage.people.every((p: { standing: string; cohort_name: string }) => p.standing === "reviewer" && p.cohort_name === "Santiago Ramon y Cajal"));
+  assert.equal((await editor.post("/api/editor/publish", { dossier: id, level: 2, summary: many(40) })).status, 409, "published once");
+});
+
+test("a paper under a closed licence: its sentences stay out of the public report", async () => {
+  const d = paperDossier();
+  d.paper.licence = "";
+  const id = (await (await editor.post("/api/editor/dossier", { dossier: d })).json()).id;
+  await editor.post("/api/editor/status", { dossier: id, status: "review" });
+  await editor.post("/api/editor/status", { dossier: id, status: "decided" });
+  const pub = await editor.post("/api/editor/publish", { dossier: id, level: 1, summary: many(40) });
+  assert.equal(pub.status, 200);
+  const report = await w.browser().get(`/api/reports/${(await pub.json()).report}`);
+  assert.equal(report.level_name, "Machine-checked");
+  assert.ok(report.facts.every((f: { sentence: string }) => f.sentence === ""));
+  assert.deepEqual(report.reviews, []);
+});
+
+test("the score and the agreement are the Python ones", () => {
+  // oscr/dossier.py score() on the same answers gives 65 (tests/test_journals_ui.py).
+  assert.equal(score(DEMO, { c01: "detail", c02: "nothing", c03: "cannot_tell", c04: "no" }).score, 65);
+  assert.equal(agreement(DEMO, [{ c01: "detail", c02: "nothing" }, { c01: "detail", c02: "minor" }]), 50);
+  assert.equal(agreement(DEMO, [{ c01: "cannot_tell" }, { c01: "detail" }]), null);
+});
+
+test("every answer carries the security headers; pages come from the assets", async () => {
+  const res = await w.browser().fetch("/api/reports");
+  assert.match(res.headers.get("Content-Security-Policy") ?? "", /default-src 'self'/);
+  assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+  w.env.ASSETS = { fetch: async () => new Response("<html>page</html>", { status: 200 }) };
+  assert.equal(await (await w.browser().fetch("/review.html")).text(), "<html>page</html>");
+  assert.ok(ORIGIN.startsWith("https://"));
+});

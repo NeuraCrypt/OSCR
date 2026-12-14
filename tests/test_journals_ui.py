@@ -86,8 +86,10 @@ def test_the_review_script_writes_text_never_markup():
     js = _text("review.js")
     assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
     assert "eval(" not in js and "new Function" not in js
-    # One request at most: the dossier named in the address, from this site only.
+    # Offline, one request at most: the dossier named in the address, from this site only. Online, the journals'
+    # own API, through app.js (which sends the session's CSRF token).
     assert js.count("fetch(") == 1 and "url.origin !== location.origin" in js
+    assert "J.api('/api/review/'" in js
     # No browser dialog (the page asks twice on itself before erasing).
     assert not re.search(r"\b(?:alert|confirm|prompt)\(", js)
 
@@ -121,3 +123,44 @@ def test_the_page_score_is_the_python_score():
     assert dossier.score(d, answers)["score"] == 65  # 3 matches + 0.5 + 3 = 6.5 points, of 3 + 1 + 3 + 3 = 10
     js = _text("review.js")
     assert "f.status === 'match'" in js and "earned += w * o.points" in js and "Math.round(100 * earned / possible)" in js
+
+
+# ------------------------------------------------------------------- the online journals (journals/worker)
+
+SCRIPTS = ("app.js", "review.js", "public.js", "account.js", "apply.js", "author.js", "editor.js")
+
+
+def test_every_page_script_writes_text_never_markup():
+    for name in SCRIPTS:
+        js = _text(name)
+        for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+            assert bad not in js, f"{name}: {bad}"
+        assert not re.search(r"\b(?:alert|confirm|prompt)\(", js), f"{name}: a browser dialog"
+    # Only app.js talks to the network (and review.js for an offline dossier of this site).
+    for name in SCRIPTS:
+        if name not in ("app.js", "review.js"):
+            assert "fetch(" not in _text(name), f"{name} calls the network itself"
+    app = _text("app.js")
+    assert "X-CSRF-Token" in app and "credentials: 'same-origin'" in app
+
+
+def test_every_page_script_is_copied_and_every_page_link_exists():
+    build = _text("build.js")
+    copied = re.search(r"for \(const js of \[(.*?)\]\)", build).group(1)
+    assert set(re.findall(r"'([\w-]+\.js)'", copied)) == set(SCRIPTS)
+    pages = set(re.findall(r"write\('([\w-]+\.html)'", build))
+    assert {"index.html", "reports.html", "report.html", "team.html", "account.html", "apply.html", "author.html",
+            "editor.html", "review.html", "privacy.html", "404.html", "example-report.html"} <= pages
+    links = set(re.findall(r"(?:url: |href=\\?[\"'])'?/([\w-]+\.html)", build))
+    for name in SCRIPTS:
+        links |= set(re.findall(r"'/([\w-]+\.html)", _text(name)))
+    assert links and links <= pages, f"links to pages that are never built: {links - pages}"
+    # No link left to nowhere in the header and the footer.
+    assert "url: '#'" not in build
+
+
+def test_no_inline_script_or_style_the_policy_would_refuse():
+    build = _text("build.js")
+    assert "<script>" not in build and "style=\"" not in build.replace('style="">', "")
+    # The only inline script element is the example dossier, as data (never run).
+    assert build.count("<script type=") == 1 and 'type="application/json" id="demo-dossier"' in build

@@ -105,3 +105,22 @@ def test_the_command_line(harvest, tmp_path, capsys):  # noqa: F811
     assert cli.main(base + ["dossier", *out, "--doi", "10.1/eeg", "--out", str(target)]) == 0
     assert json.loads(target.read_text())["format"] == dossier.FORMAT
     assert (tmp_path / "d.key.json").is_file()
+
+
+def test_the_dossier_names_the_authors_orcid_ids(harvest, tmp_path):  # noqa: F811
+    # The online journals let the paper's own authors answer the findings first: by their ORCID iD only.
+    import sqlite3
+    path, cache = harvest
+    con = sqlite3.connect(path)
+    con.execute("INSERT INTO paper_author (article_id, position, name, orcid) VALUES ('PMC1', 1, 'A', "
+                "'https://orcid.org/0000-0002-1825-0097')")
+    con.execute("INSERT INTO paper_author (article_id, position, name, orcid) VALUES ('PMC1', 2, 'B', '')")
+    con.execute("INSERT INTO paper_author (article_id, position, name, orcid) VALUES ('PMC1', 3, 'C', "
+                "'0000-0002-1825-0097')")
+    con.commit()
+    con.close()
+    src = findings.open_source(path)
+    out = findings.open_out(tmp_path / "f.db")
+    findings.run(src, out, cache, modalities=[])
+    d, _ = dossier.build(out, src, cache, "10.1/eeg")
+    assert d["paper"]["authors_orcid"] == ["0000-0002-1825-0097"]

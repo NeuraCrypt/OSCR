@@ -80,3 +80,47 @@ coverage. The time on each question is kept; everything is saved in the browser 
 - Hidden control cards (plan part 5) are left out of this version: a question of judgement has no single
   true answer known in advance. Quality comes from two independent reviewers and their agreement, and from
   the facts they mark wrong, which the editor reads.
+
+## Online: the journals' own Worker (built 2026-12-14, not deployed until the owner runs the setup)
+
+A separate Cloudflare Worker, `oscr-journals` (`wrangler.toml` here), with its own D1 database
+`oscr_journals` (`migrations/d1-journals/`) and its own pages (`ui/dist`, served as static assets). The
+registry's Worker, its site, its databases and its nightly are never touched. Free plans of Workers and D1.
+
+**Who does what.** Sign-in by ORCID only (scope `openid`: no email address is asked for, read or kept;
+`worker/auth.ts` reuses the registry's own sign-in modules, `website/worker/account/`). The session is a
+cookie; the database keeps its SHA-256 only. Every POST needs the journals' own Origin and the session's
+CSRF token. Editors are the ORCID iDs of the secret `EDITOR_ORCIDS`.
+
+| Page | For | What it does |
+|---|---|---|
+| `index.html`, `reports.html`, `report.html?id=`, `team.html` | anyone | the published reports (frozen at publication), their badge, the listed reviewers by cohort |
+| `apply.html` | anyone signed in | the long application (8 answers, each with its minimum of words, 3 commitments, optional sponsor) |
+| `account.html` | anyone signed in | your role, your reviews, your papers that have a dossier |
+| `author.html?id=` | an author of the paper (ORCID iD in `paper.authors_orcid`) | answer each finding during 14 days |
+| `review.html?id=` | an assigned reviewer | the review page online: each answer recorded once and never changed, timed by the server's clock, the authors' answers shown beside the facts, the signed review sent at the end |
+| `editor.html` | an editor | open a dossier file, move it authors -> review -> decided, assign reviewers (in term, never an author), read every answer side by side with the agreement, publish (level 1 machine-checked, level 2 with two finished reviews and a summary of 30 words or more), decide applications (accepted: a named cohort, 6 months), create cohorts |
+| `privacy.html` | anyone | what the journals keep (a draft until the journals open) |
+
+**Independence.** A reviewer reads only the dossiers assigned to them and only their own answers; the authors'
+answers reach the reviewers once the editor opens the review. **A published report** holds the paper's own
+sentences only under an open licence (decision D1), the code's place (file and line) but never its lines,
+the authors' answers, the signed reviews, the editor's summary and signature, the score and the agreement.
+
+**Routes**: `worker/index.ts` (public), `auth.ts`, `review.ts`, `people.ts` (application, authors),
+`editor.ts`, `public.ts` (reports, team, badge `/badge/OSCR-CR-YYYY-NNNN.svg`). Score and agreement:
+`score.ts`, the same as `oscr/dossier.py` and `review.js`.
+
+**Tests**: `cd journals/worker && node --experimental-strip-types --no-warnings --test "tests/**/*.test.ts"`
+(an in-memory SQLite from the real migrations, ORCID mocked). A local copy for a browser:
+`node --experimental-strip-types --no-warnings tests/dev.ts /tmp/cookies.json` (seeded with an editor, two
+reviewers, a candidate, one published report and one dossier under review; never deployed).
+
+**Putting it online (the owner, once)**: `sh tools/setup_journals.sh`. It builds the pages, creates the
+database and writes its id into `wrangler.toml`, deploys, makes `SESSION_KEY`, asks for the ORCID client id
+and secret (pasted, never shown; the registry's ORCID application can serve once its redirect addresses
+include `https://<journals address>/api/auth/orcid/callback`), `ORCID_ISSUER` and `EDITOR_ORCIDS`. A
+subdomain (`journals.openscicode.org`) is one line of `wrangler.toml`, the owner's choice.
+
+**Not built yet**: the report's DOI (Zenodo, from the Mac, like the tracing maps), the certificate, the
+upload of dossiers from the Mac without the editor's page, reminders (in the site only: no email).

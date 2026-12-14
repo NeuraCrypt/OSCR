@@ -5,7 +5,11 @@
 //    result, is a step missing, is the method right, can the analysis be redone), one at a time, each with an
 //    answer and a written justification. The time on each question is kept; everything is saved in this browser.
 // 3. The end: the score, a signed assessment, the problems the machine missed, a review file to download.
-// No dependency, no network but the dossier itself, and every text of the dossier is set as text, never as HTML.
+// Two modes. Online (review.html?id=N, signed in, the dossier assigned to you): the journals' server keeps
+// each answer once recorded (it can never be changed), times each question by its own clock, and receives the
+// signed review; the authors' answers are shown beside the facts. Offline (the example, or a dossier file):
+// everything stays in this browser and the review is a file to download.
+// No dependency, and every text of the dossier is set as text, never as HTML.
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -22,10 +26,16 @@
   const NAMES = { impact: 'Does it change a result?', missing: 'Is a step missing?', method: 'Is the method right?', reproducible: 'Can it be redone?' };
 
   let dossier = null, state = null, current = 0, shownAt = 0;
+  // Online mode: {id, open: is the dossier open for review, replies: the authors' answers by fact}.
+  let server = null;
+  const J = window.journals;
+  const opened = new Set();
   const factOf = (id) => dossier.facts.find((f) => f.id === id);
 
   // ---- Loading: the dossier named in the address (same site only), a file the reviewer opens, or the example.
   function load() {
+    const id = Number(new URLSearchParams(location.search).get('id'));
+    if (id && J) return online(id);
     const named = new URLSearchParams(location.search).get('dossier');
     if (named) {
       let url;
@@ -43,9 +53,43 @@
     r.onload = () => { try { start(JSON.parse(r.result)); } catch (e) { fail('This file is not a review dossier.'); } };
     r.readAsText(f);
   });
+  async function online(id) {
+    const me = await J.whoami(true);
+    if (!me || !me.signed_in) {
+      fail('Sign in with your ORCID iD to open this review.');
+      const a = J.link(J.signInUrl(), 'Sign in');
+      $('load-error-text').append(' ', a);
+      return;
+    }
+    const res = await J.api('/api/review/' + id);
+    if (!res.ok) return fail(J.errorOf(res));
+    const v = res.data;
+    server = { id, open: v.status === 'review', replies: {} };
+    for (const r of v.author_replies) (server.replies[r.fact] = server.replies[r.fact] || []).push(r.text);
+    // What the server holds wins over this browser: an answer recorded there is final.
+    const answers = {};
+    for (const a of v.answers) answers[a.card] = { answer: a.answer, justification: a.justification, seconds: a.opened_at ? a.recorded_at - a.opened_at : 0, recorded: new Date(a.recorded_at * 1000).toISOString() };
+    const flags = {};
+    for (const f of v.flags) flags[f.fact] = { wrong: true, why: f.why };
+    start(v.dossier, { answers, flags, review: v.review, name: me.person.name || '' });
+    $('clear').hidden = true;
+    $('side-keep').textContent = 'Each answer you record is kept by the journals and can never be changed. Your drafts stay in this browser until you record them.';
+    $('open-file').closest('.review-open').hidden = true;
+    if (!server.open) {
+      $('review-status').hidden = false;
+      $('review-status').textContent = v.status === 'authors'
+        ? 'The authors are still answering the machine\'s findings. You may read the dossier now; you answer once the editor opens it for review.'
+        : 'This dossier is closed: the editor has decided. You can read your answers.';
+    }
+    if (v.review) {
+      $('review-status').hidden = false;
+      $('review-status').textContent = 'Your review was finished on ' + J.date(v.review.finished_at) + '. Thank you. It is kept by the journals and published with the report.';
+    }
+  }
+
   function fail(text) { $('load-error').hidden = false; $('load-error-text').textContent = text; }
 
-  function start(d) {
+  function start(d, fromServer) {
     if (!d || d.format !== FORMAT || !Array.isArray(d.cards) || !Array.isArray(d.facts)) return fail('This file is not a review dossier.');
     dossier = d;
     $('load-error').hidden = true;
@@ -57,6 +101,14 @@
     $('assessment-range').textContent = d.rules.assessment_words.join(' to ');
     state = restore() || { started: new Date().toISOString(), answers: {}, flags: {}, assessment: '', missed: '', name: '', honour: false };
     state.flags = state.flags || {};
+    if (fromServer) {
+      // Keep this browser's drafts of questions not yet answered; take every recorded answer from the server.
+      for (const id of Object.keys(state.answers)) if (state.answers[id].answer && !fromServer.answers[id]) delete state.answers[id].answer;
+      for (const [id, a] of Object.entries(fromServer.answers)) state.answers[id] = a;
+      state.flags = fromServer.flags;
+      if (!state.name) state.name = fromServer.name;
+      if (fromServer.review) Object.assign(state, { assessment: fromServer.review.assessment, missed: fromServer.review.missed, name: fromServer.review.signed_name, honour: true, finished: new Date(fromServer.review.finished_at * 1000).toISOString() });
+    }
     $('assessment').value = state.assessment; $('missed').value = state.missed; $('reviewer-name').value = state.name;
     $('honour').checked = state.honour;
     facts();
@@ -66,8 +118,8 @@
   }
 
   // ---- Saving: in this browser only (localStorage), keyed by the paper and the method that made the dossier.
-  const KEY = () => 'oscr-journals-review:' + dossier.paper.doi + ':' + dossier.method;
-  function save() { try { localStorage.setItem(KEY(), JSON.stringify(state)); $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString() + '.'; } catch (e) { $('saved').textContent = 'This browser does not keep your answers: do not close the page.'; } }
+  const KEY = () => 'oscr-journals-review:' + (server ? 'online-' + server.id + ':' : '') + dossier.paper.doi + ':' + dossier.method;
+  function save() { try { localStorage.setItem(KEY(), JSON.stringify(state)); $('saved').textContent = (server ? 'Your drafts are saved in this browser; a recorded answer is kept by the journals. ' : 'Saved in this browser at ') + (server ? '' : new Date().toLocaleTimeString() + '.'); } catch (e) { $('saved').textContent = 'This browser does not keep your answers: do not close the page.'; } }
   function restore() { try { return JSON.parse(localStorage.getItem(KEY()) || 'null'); } catch (e) { return null; } }
 
   // ---- The evidence of one fact: the paper's sentence, the code's lines.
@@ -101,6 +153,7 @@
   function facts() {
     const root = $('facts');
     root.replaceChildren();
+    for (const text of (server && server.replies['']) || []) root.append(el('p', 'review-author', 'The authors wrote about the whole dossier: ' + text));
     for (const [status, title] of GROUPS) {
       const group = dossier.facts.filter((f) => f.status === status);
       if (!group.length) continue;
@@ -111,22 +164,32 @@
         d.append(s);
         d.append(el('p', 'review-hint', f.words + (f.model_words ? ' ' + f.model_words : '')));
         d.append(evidence(f));
+        for (const text of (server && server.replies[f.id]) || []) d.append(el('p', 'review-author', 'The authors answered: ' + text));
         const flag = state.flags[f.id] || {};
         const box = $('flag-template').content.firstElementChild.cloneNode(true);
         const input = box.querySelector('input'), label = box.querySelector('label');
         input.id = 'wrong-' + f.id; label.htmlFor = input.id; input.checked = !!flag.wrong;
+        input.disabled = !!(server && (!server.open || state.finished));
         const why = el('textarea', 'eds-c-form__input review-why');
-        why.rows = 2; why.value = flag.why || ''; why.hidden = !flag.wrong;
+        why.rows = 2; why.value = flag.why || ''; why.hidden = !flag.wrong; why.disabled = input.disabled;
         why.setAttribute('aria-label', 'Why the machine is wrong here');
         why.placeholder = 'Why? What do the paper and the code really say?';
         const keep = () => { state.flags[f.id] = { wrong: input.checked, why: why.value }; };
-        input.addEventListener('change', () => { keep(); why.hidden = !input.checked; mark(s, f); save(); finish(); });
+        input.addEventListener('change', () => { keep(); why.hidden = !input.checked; mark(s, f); save(); finish(); send(f.id); });
         why.addEventListener('input', () => { keep(); save(); });
+        why.addEventListener('change', () => send(f.id));
         d.append(box, why);
         mark(s, f);
         root.append(d);
       }
     }
+  }
+  // Online: the server keeps the mark and its reason (sent when the box is ticked and when the reason is left).
+  async function send(fact) {
+    if (!server) return;
+    const f = state.flags[fact] || {};
+    const res = await J.api('/api/review/' + server.id + '/flag', { fact, wrong: !!f.wrong, why: f.why || '' });
+    $('saved').textContent = res.ok ? 'Your mark on this fact is kept by the journals.' : J.errorOf(res);
   }
   function mark(s, f) { s.textContent = summary(f) + ((state.flags[f.id] || {}).wrong ? ' (you marked the machine wrong)' : ''); }
 
@@ -182,6 +245,8 @@
     current = i;
     shownAt = Date.now();
     const c = dossier.cards[i], a = entry(c.id);
+    // Online: the server notes the first time this question was on screen (its own clock times the answer).
+    if (server && server.open && !a.answer && !opened.has(c.id)) { opened.add(c.id); J.api('/api/review/' + server.id + '/open', { card: c.id }); }
     $('card-count').textContent = 'Question ' + (i + 1) + ' of ' + dossier.cards.length;
     $('card-question').textContent = c.question + (c.setting ? ' (' + c.setting + ')' : '');
     $('card-help').textContent = c.help;
@@ -194,14 +259,14 @@
       const input = r.querySelector('input'), label = r.querySelector('label');
       input.id = 'answer-' + n; input.value = o.value; label.htmlFor = input.id; label.textContent = o.label;
       input.checked = a.answer === o.value || (!a.answer && a.draft === o.value);
-      input.disabled = !!a.answer;
+      input.disabled = !!a.answer || !!(server && !server.open);
       input.addEventListener('change', () => { entry(c.id).draft = o.value; save(); });
       stack.append(r);
     });
     $('justification').value = a.justification || a.draftText || '';
-    $('justification').disabled = !!a.answer;
+    $('justification').disabled = !!a.answer || !!(server && !server.open);
     $('answer-error').hidden = true;
-    $('record').hidden = !!a.answer;
+    $('record').hidden = !!a.answer || !!(server && !server.open);
     $('recorded').hidden = !a.answer;
     if (a.answer) $('recorded').textContent = 'Answer recorded. Time on this question: ' + Math.max(1, Math.round(a.seconds || 0)) + ' s.';
     count();
@@ -243,13 +308,18 @@
   }
   $('justification').addEventListener('input', () => { entry(dossier.cards[current].id).draftText = $('justification').value; count(); save(); });
 
-  $('card-form').addEventListener('submit', (ev) => {
+  $('card-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const c = dossier.cards[current], a = entry(c.id), answer = chosen(), text = $('justification').value.trim();
     const min = dossier.rules.justification_min_words;
     const problem = !answer ? 'Choose an answer.' : words(text) < min ? 'Write at least ' + min + ' words: say what you looked at and why you answer this.' : '';
     if (problem) { $('answer-error').hidden = false; $('answer-error-text').textContent = problem; return; }
     tick();
+    if (server) {
+      const res = await J.api('/api/review/' + server.id + '/answer', { card: c.id, answer, justification: text });
+      if (!res.ok) { $('answer-error').hidden = false; $('answer-error-text').textContent = J.errorOf(res); return; }
+      if (res.data.seconds != null) a.seconds = res.data.seconds;
+    }
     a.answer = answer; a.justification = text; a.recorded = new Date().toISOString();
     delete a.draft; delete a.draftText;
     save();
@@ -312,7 +382,7 @@
   $('reviewer-name').addEventListener('input', () => { state.name = $('reviewer-name').value; save(); });
   $('honour').addEventListener('change', () => { state.honour = $('honour').checked; save(); });
 
-  $('end-form').addEventListener('submit', (ev) => {
+  $('end-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const [lo, hi] = dossier.rules.assessment_words, n = words(state.assessment);
     const problem = n < lo || n > hi ? 'Your assessment has ' + n + ' words: write between ' + lo + ' and ' + hi + '.'
@@ -320,7 +390,13 @@
       : !state.honour ? 'Tick the honour code.' : '';
     if (problem) { $('end-error').hidden = false; $('end-error-text').textContent = problem; return; }
     $('end-error').hidden = true;
-    state.finished = new Date().toISOString();
+    if (server && !state.finished) {
+      const res = await J.api('/api/review/' + server.id + '/finish', { assessment: state.assessment, missed: state.missed, name: state.name.trim(), honour: true });
+      if (!res.ok) { $('end-error').hidden = false; $('end-error-text').textContent = J.errorOf(res); return; }
+      $('review-status').hidden = false;
+      $('review-status').textContent = 'Your review is sent and kept by the journals. Thank you. You may also download a copy.';
+    }
+    state.finished = state.finished || new Date().toISOString();
     save();
     const review = {
       format: 'oscr-journals-review-2',
@@ -335,7 +411,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'review-' + dossier.paper.doi.replace(/[^\w.-]+/g, '_') + '.json';
     a.hidden = false;
-    a.click();
+    if (!server) a.click();
   });
 
   // Erasing asks twice, on the page itself (no browser dialog).

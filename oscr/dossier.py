@@ -247,6 +247,16 @@ def _stats_paragraphs(paras: list, n: int = 2) -> list[dict]:
     return [{"section": p.section, "text": mask_emails(p.text)} for *_, p in sorted(scored[:n], key=lambda t: t[2])]
 
 
+def _author_orcids(source: sqlite3.Connection, article_id: str) -> list[str]:
+    """The ORCID iDs the paper's metadata gives its authors: who may answer the dossier as an author."""
+    from . import entities
+    if not findings._has_table(source, "paper_author"):
+        return []
+    ids = [entities.orcid(r[0]) for r in source.execute(
+        "SELECT orcid FROM paper_author WHERE article_id = ? AND orcid != '' ORDER BY position", (article_id,))]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
 def _card(kind: str, **context) -> dict:
     c = CARDS[kind]
     return {"id": "", "type": kind, "question": c["question"], "help": c["help"], "weight": c["weight"],
@@ -288,7 +298,8 @@ def build(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str
     dossier = {
         "format": FORMAT,
         "paper": {"doi": doi, "title": a["title"] if a else "", "journal": a["journal"] if a else "",
-                  "published": a["published"] if a else "", "licence": a["license"] if a else ""},
+                  "published": a["published"] if a else "", "licence": a["license"] if a else "",
+                  "authors_orcid": _author_orcids(source, rows[0]["article_id"])},
         "method": findings.METHOD,
         "facts": facts,
         "repositories": _repository(source, rows[0]["article_id"]),

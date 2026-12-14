@@ -99,7 +99,7 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
 .review-list { padding-left: 1.6em; margin: 8px 0; }
 .review-list li { margin: 2px 0; }
 .review-list li.is-current { font-weight: bold; }
-.review-jump { background: none; border: 0; padding: 2px 0; font: inherit; color: #073f8c; text-align: left; cursor: pointer; text-decoration: underline; }
+.review-jump { vertical-align: top; background: none; border: 0; padding: 2px 0; font: inherit; color: #073f8c; text-align: left; cursor: pointer; text-decoration: underline; }
 .review-list li.is-current .review-jump { color: #000; text-decoration: none; }
 .review-end { margin-top: 24px; }
 .review-score .score { margin: 8px 0; }
@@ -122,3 +122,44 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
 .review-filelist li { break-inside: avoid; word-break: break-all; }
 .review-recorded { margin: 0; align-self: center; color: #1a7f37; font-weight: bold; }
 @media (max-width: 900px) { .review-filelist { columns: 1; } }
+// The online journals (2026-12-14): reports, account, application, authors, editor.
+.app-title { font-size: 2rem; margin: 8px 0 12px; }
+.app-meta { color: #555; font-size: .9375rem; }
+.app-say { padding: 10px 14px; border-left: 4px solid #3d6fb4; background: #f2f6fb; margin: 16px 0; }
+.app-say.is-ok { border-left-color: #1a7f37; background: #eef7f0; }
+.app-say.is-error { border-left-color: #b3261e; background: #fbeeed; }
+.app-reports { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+.app-steps li, .app-list li { margin: 0 0 10px; line-height: 1.5; }
+.app-steps { padding-left: 1.4em; max-width: 60em; }
+.app-text p { max-width: 46em; line-height: 1.6; }
+.app-review { border-top: 1px solid #dbdfe6; padding-top: 8px; margin-bottom: 16px; }
+.app-review h3, .app-review h4 { margin: 8px 0 4px; }
+.app-team { list-style: none; padding: 0; columns: 2; }
+.app-team li { break-inside: avoid; margin: 0 0 8px; }
+.app-code { white-space: pre-wrap; word-break: break-all; font-size: .8125rem; background: #f2f6fb; padding: 8px; }
+.app-pages a { margin-right: 16px; }
+.app-form { max-width: 50em; }
+.app-form textarea, .app-form input.eds-c-form__input, .app-dossier textarea, .app-dossier select, .app-application textarea,
+.app-application select, .author-reply textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.app-question { margin-top: 20px; }
+.app-count.is-short { color: #b3261e; }
+.app-exercise { border: 1px solid #dbdfe6; border-left: 4px solid #3d6fb4; padding: 12px 16px; margin-top: 24px; }
+.app-excerpt { padding-left: 2.4em; }
+.app-orcid { max-width: 16em; }
+.app-inline { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 12px 0; }
+.app-inline .eds-c-form__field { margin: 0; }
+.app-dossier { border: 1px solid #dbdfe6; border-top: 4px solid #073f8c; padding: 8px 20px 20px; margin: 24px 0; }
+.app-dossier .eds-c-button { margin: 8px 8px 8px 0; }
+.app-application { border: 1px solid #dbdfe6; padding: 8px 16px; margin: 0 0 8px; }
+.app-application > summary { cursor: pointer; font-weight: bold; }
+.app-application .eds-c-button { margin: 8px 8px 0 0; }
+.app-answers dt { font-weight: bold; margin-top: 8px; text-transform: capitalize; }
+.app-answers dd { margin: 2px 0 0; white-space: pre-wrap; }
+.author-fact { border: 1px solid #dbdfe6; padding: 8px 16px 16px; margin: 0 0 12px; }
+.author-fact h3 { font-size: 1.125rem; margin: 8px 0 4px; }
+.author-reply .eds-c-button { margin-top: 8px; }
+.review-author { border-left: 4px solid #1a7f37; background: #eef7f0; padding: 6px 12px; margin: 8px 0; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .app-team { columns: 1; }
+}

@@ -1,0 +1,27 @@
+# OSCR Journals' Worker (Cloudflare Workers + D1, free plans): its own application, its own database
+# (oscr_journals), its own pages (ui/dist). The registry's Worker ("oscr", website/wrangler.toml) is
+# never touched. Set up once by the owner: sh tools/setup_journals.sh (creates the database, writes its
+# id below, asks for the secrets, applies the migrations, deploys). docs: journals/README.md.
+name = "oscr-journals"
+compatibility_date = "2026-09-01"
+main = "worker/index.ts"
+workers_dev = true
+# The public address, once the owner chooses it (a subdomain of openscicode.org, free on the same zone):
+# routes = [{ pattern = "journals.openscicode.org", custom_domain = true }]
+
+[assets]
+directory = "./ui/dist"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+# The API and the badges run the Worker's code; every page is a static asset, free and unlimited.
+run_worker_first = ["/api/*", "/badge/*"]
+
+[[d1_databases]]
+binding = "JOURNALS"
+database_name = "oscr_journals"
+database_id = "SET-BY-tools/setup_journals.sh"
+migrations_dir = "../migrations/d1-journals"
+
+# Secrets (never here): SESSION_KEY, ORCID_CLIENT_ID, ORCID_CLIENT_SECRET, EDITOR_ORCIDS, and
+# ORCID_ISSUER=https://orcid.org once the ORCID application leaves the sandbox.

@@ -1,0 +1,90 @@
+// OSCR Journals' Worker: its own application on its own subdomain, with its own database (oscr_journals)
+// and its own pages (journals/ui/dist, the Worker's assets). The registry's site and its nightly are never
+// touched. Every /api/ route is here; every other path is a built page.
+//
+// Zero cost: Cloudflare Workers and D1 free plans. Each review writes a few dozen rows in all (one a
+// question, one a flag, one at the end); the public pages and reports are cached.
+
+import { json, problem } from "../../website/worker/account/http.ts";
+import config from "../ui/config.json" with { type: "json" };
+import { callback, me, ready, signedIn, signout, start } from "./auth.ts";
+import { editor } from "./editor.ts";
+import { now, type JournalsEnv } from "./env.ts";
+import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
+import { badge, report, reportByDoi, reports, team } from "./public.ts";
+import { getReview, myReviews, reviewPost } from "./review.ts";
+
+/** The journals' name, written once (journals/ui/config.json, rule J-1). */
+export const NAME: string = config.name;
+
+/** Security headers on every page and answer that does not set its own. */
+const SECURE: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Strict-Transport-Security": "max-age=31536000",
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://orcid.org https://sandbox.orcid.org",
+};
+
+function secured(res: Response): Response {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURE)) if (!out.headers.has(k)) out.headers.set(k, v);
+  return out;
+}
+
+export default {
+  async fetch(request: Request, env: JournalsEnv): Promise<Response> {
+    try {
+      return secured(await route(request, env));
+    } catch (err) {
+      const message = String((err as Error)?.message ?? err);
+      console.error(`journals: ${message.slice(0, 300)}`);
+      const quota = /D1/.test(message) && /exceeded|limit/i.test(message);
+      return secured(quota ? problem(503, "quota", "The journals have used their daily quota. Please try again tomorrow.") : problem(500, "error", "Something went wrong. Please try again later."));
+    }
+  },
+};
+
+export async function route(request: Request, env: JournalsEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const t = now();
+  const get = request.method === "GET" || request.method === "HEAD";
+
+  const b = /^\/badge\/(OSCR-CR-\d{4}-\d{4})\.svg$/.exec(path);
+  if (b) return ready(env) ? badge(env.JOURNALS, b[1], NAME) : problem(503, "not_configured", "The journals are not set up yet.");
+  if (!path.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
+
+  if (path === "/api/auth/orcid/start" && get) return start(request, env, url, t);
+  if (path === "/api/auth/orcid/callback" && get) return callback(request, env, url, t);
+  if (path === "/api/me" && get) return me(request, env, t);
+  if (path === "/api/signout" && request.method === "POST") return signout(request, env, t);
+
+  if (!ready(env)) return problem(503, "not_configured", "The journals are not set up yet.");
+  if (get && path === "/api/reports") return reports(env.JOURNALS, url);
+  if (get && path === "/api/team") return team(env.JOURNALS, t);
+  const byDoi = /^\/api\/reports\/by-doi\/(.+)$/.exec(path);
+  if (get && byDoi) return reportByDoi(env.JOURNALS, decodeURIComponent(byDoi[1]));
+  const one = /^\/api\/reports\/([^/]+)$/.exec(path);
+  if (get && one) return report(env.JOURNALS, one[1]);
+
+  // Everything below needs a signed-in person; a POST also the journals' own Origin and the CSRF token.
+  const w = await signedIn(request, env, t, !get);
+  if (w instanceof Response) return w;
+  if (path.startsWith("/api/editor/")) return editor(w, request, path, t, NAME);
+  if (path === "/api/my/reviews" && get) return myReviews(w);
+  const rv = /^\/api\/review\/(\d+)(?:\/(open|answer|flag|finish))?$/.exec(path);
+  if (rv) {
+    if (!rv[2]) return get ? getReview(w, Number(rv[1])) : problem(405, "method_not_allowed", "Use GET.", w.cookies);
+    return get ? problem(405, "method_not_allowed", "Use POST.", w.cookies) : reviewPost(w, request, Number(rv[1]), rv[2], t);
+  }
+  if (path === "/api/author/dossiers" && get) return authorDossiers(w);
+  const au = /^\/api\/author\/(\d+)(\/reply)?$/.exec(path);
+  if (au) {
+    if (!au[2]) return get ? authorGet(w, Number(au[1])) : problem(405, "method_not_allowed", "Use GET.", w.cookies);
+    return get ? problem(405, "method_not_allowed", "Use POST.", w.cookies) : authorReply(w, request, Number(au[1]), t);
+  }
+  if (path === "/api/apply") return get ? applyGet(w) : applyPost(w, request, t);
+  return json({ error: { code: "not_found", message: "No such route." } }, 404, w.cookies);
+}

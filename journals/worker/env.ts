@@ -1,0 +1,27 @@
+// OSCR Journals' Worker: what it reads from its environment. Cloudflare secrets in production
+// (`wrangler secret put`, tools/setup_journals.sh), a gitignored .dev.vars locally; none is ever in the
+// repository. The sign-in reuses the registry's own modules (website/worker/account/), with this
+// application's own database and its own cookies (another host, so another cookie jar).
+import type { D1Database } from "../../website/worker/account/types.ts";
+
+export type { D1Database };
+
+export interface JournalsEnv {
+  /** The journals' database, `oscr_journals` (migrations/d1-journals/). */
+  JOURNALS?: D1Database;
+  /** Signs the sign-in's state cookie and derives the CSRF tokens. At least 32 characters. */
+  SESSION_KEY?: string;
+  ORCID_CLIENT_ID?: string;
+  ORCID_CLIENT_SECRET?: string;
+  /** https://sandbox.orcid.org (the default) or https://orcid.org. */
+  ORCID_ISSUER?: string;
+  ORCID_PKCE?: string;
+  /** The editors' ORCID iDs, comma separated: the only people who upload dossiers, assign reviewers,
+   *  admit candidates and publish reports. */
+  EDITOR_ORCIDS?: string;
+  /** The built pages (journals/ui/dist). */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
+}
+
+export const now = () => Math.floor(Date.now() / 1000);
+export const DAY = 86_400;

@@ -1,4 +1,4 @@
-// The journals' interface: builds the interface into dist/ (the stylesheet, the fonts, the logo and the example pages).
+// The journals' interface: builds the interface into dist/ (the stylesheet, the fonts, the logo, the pages and their scripts).
 // The components are Elements' own Handlebars templates, rendered with OSCR's data: no copy of their markup.
 // Locked 2026-12-14: see ../README.md. Run: npm ci && npm run build
 const fs = require('fs'), path = require('path'), H = require('handlebars'), sass = require('sass');
@@ -29,70 +29,173 @@ fs.writeFileSync(path.join(OUT, 'site.css'),
   sass.compile(path.join(__dirname, 'theme.scss'), { loadPaths: [__dirname], quietDeps: true, silenceDeprecations: ['import', 'global-builtin', 'mixed-decls', 'color-functions', 'slash-div'] }).css);
 
 
-const sprite = '<svg xmlns="http://www.w3.org/2000/svg" style="display:none">' + ['eds-i-check-circle-medium','eds-i-info-filled-medium','eds-i-chevron-right-small','eds-i-search-medium','eds-i-menu-medium','eds-i-user-account-medium','eds-i-warning-filled-medium']
+const sprite = '<svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">' + ['eds-i-check-circle-medium','eds-i-info-filled-medium','eds-i-chevron-right-small','eds-i-search-medium','eds-i-menu-medium','eds-i-user-account-medium','eds-i-warning-filled-medium']
   .filter(n => fs.existsSync(ICONS + n + '.svg'))
   .map(n => fs.readFileSync(ICONS + n + '.svg','utf8').replace(/<svg[^>]*viewBox="([^"]+)"[^>]*id="([^"]+)"[^>]*>/, '<symbol viewBox="$1" id="$2">').replace('</svg>','</symbol>')).join('') + '</svg>';
+// Every link goes to a page that exists. The account link signs in through ORCID and comes back to the
+// account page; app.js turns it into the person's name once signed in.
 const header = R('eds-c-header', {
-  logo: { link: 'index.html', src: 'oscr.png', alt: 'OSCR' }, snid: false, headerAccount: true, loggedIn: false,
-  loginLink: { url: '#', text: 'Sign in', icon: '#eds-i-user-account-medium' },
-  headerNavigation: { navigationText: 'Menu', iconMenu: '#eds-i-menu-medium', searchText: 'Search', iconSearch: '#eds-i-search-medium',
-    links: [{ url: 'index.html', text: 'Reports' }, { url: '#', text: 'The standard' }, { url: '#', text: 'Reviewers' }, { url: '#', text: 'Submit your code' }, { url: '#', text: 'About' }] } });
+  logo: { link: '/index.html', src: '/oscr.png', alt: 'OSCR' }, snid: false, headerAccount: true, loggedIn: false,
+  loginLink: { url: '/api/auth/orcid/start?return=/account.html', text: 'Sign in with ORCID', icon: '#eds-i-user-account-medium' },
+  headerNavigation: { navigationText: 'Menu', iconMenu: '#eds-i-menu-medium',
+    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/index.html#how', text: 'How a review works' }, { url: '/team.html', text: 'Reviewers' }, { url: '/apply.html', text: 'Apply to review' }] } });
 const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: 'Footer', links: [] }, currentYear: new Date().getFullYear(),
   productGroups: [
-    { title: NAME, items: [{ url: '#', text: 'All reports' }, { url: '#', text: 'The OSCR Code Review Standard' }, { url: '#', text: 'Scientific board' }] },
-    { title: 'For authors', items: [{ url: '#', text: 'Submit your code' }, { url: '#', text: 'What a certified paper receives' }, { url: '#', text: 'Badges' }] },
-    { title: 'For reviewers', items: [{ url: '#', text: 'Apply to review' }, { url: '#', text: 'Cohorts and alumni' }, { url: '#', text: 'Honour code' }] },
-    { title: 'OSCR', items: [{ url: '#', text: 'Open Scientific Code Registry' }, { url: '#', text: 'Policies' }, { url: '#', text: 'Privacy' }] }] })
+    { title: NAME, items: [{ url: '/reports.html', text: 'All reports' }, { url: '/index.html#how', text: 'How a review works' }, { url: '/example-report.html', text: 'An example report' }] },
+    { title: 'For authors', items: [{ url: '/account.html', text: 'Your papers and your answers' }, { url: '/index.html#authors', text: 'What the authors do' }] },
+    { title: 'For reviewers', items: [{ url: '/apply.html', text: 'Apply to review' }, { url: '/team.html', text: 'Reviewers and alumni' }, { url: '/review.html', text: 'Try a review on an example' }] },
+    { title: 'OSCR', items: [{ url: 'https://openscicode.org/', text: 'Open Scientific Code Registry' }, { url: '/privacy.html', text: 'Privacy' }] }] })
     // Elements' footer writes its owner's copyright: the journals' own pages carry OSCR's (J-5).
   .replace(/&copy; (\d{4}) Springer Nature/, '&copy; $1 Open Scientific Code Registry');
 const DEMO_NOTE = '<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>';
-const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="site.css"></head><body>${sprite}
-${opts.note === undefined ? DEMO_NOTE : opts.note}
-${header}<main>${body}</main>${footer}${opts.tail || ''}</body></html>`;
-const card = (label, title, summary, meta) => '<li>' + R('eds-c-card-with-metadata', { cardLabel: label, title: { headingLevel: '3', text: title, linkUrl: 'report.html' }, summary, metadata: meta }) + '</li>';
+// A page: Elements' header and footer, the one stylesheet, and its scripts (no inline script: the pages' policy
+// allows scripts from the journals' own site only). `page` names the page for public.js (body data-page).
+const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
+${opts.note === undefined ? '' : opts.note}
+${header}<main id="main">${body}</main>${footer}${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
+const write = (file, html) => fs.writeFileSync(path.join(OUT, file), html);
+const say = (id) => `<p id="${id}" class="app-say" role="status" hidden></p>`;
+const hero = (title, subtitle, extra = {}) => R('eds-c-hero-basic', Object.assign({ bgColor: 'oscr-hero', title: { headingLevel: '1', text: title }, subtitle }, extra));
+// A report in a list: Elements' card, rendered once as a template that public.js fills for each report.
+const reportCard = '<template id="report-card"><li class="app-report">' + R('eds-c-card-with-metadata', { cardLabel: 'LABEL', title: { headingLevel: '3', text: 'TITLE', linkUrl: '#' },
+  summary: 'SUMMARY', metadata: [{ title: 'Level', text: 'LEVEL' }, { title: 'Score', text: 'SCORE' }, { title: 'Published', text: 'DATE' }] }) + '</li></template>';
+const button = (text, opts = {}) => R('eds-c-button', Object.assign({ text, template: 'eds-c-buttonPlain' }, opts));
 
-const home = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
-  title: { headingLevel: '1', text: NAME },
-  subtitle: 'Independent, signed peer review of the link between a paper and its code. The machine prepares the evidence in the open; human reviewers decide.',
-  metadata: { isMetadataHorizontal: true, isMetadataBig: true, items: [{ text: '12 reports published' }, { text: '48 reviewers in 2 cohorts' }, { text: 'Standard v1.0' }] },
-  buttons: [{ linkUrl: '#', text: 'Submit your code', template: 'eds-c-buttonPlain' }, { linkUrl: '#', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
- + `<div class="u-container"><h2 class="section-title">Latest code review reports</h2><ul class="cards">`
- + card('Code review report', 'Alpha-band phase predicts visual detection in a large EEG cohort (example)', 'Filters, epochs and statistics match the paper. One baseline window differs and was corrected by the authors.', [{ title: 'Level', text: '2, code peer reviewed' }, { title: 'Score', text: '92 / 100' }, { title: 'Published', text: '12 Dec 2026' }])
- + card('Code review report', 'MEG source dynamics of auditory mismatch in children (example)', 'All 14 checked settings match. The code ran in the authors\' own environment.', [{ title: 'Level', text: '2, code peer reviewed' }, { title: 'Score', text: '100 / 100' }, { title: 'Published', text: '9 Dec 2026' }])
- + card('Code review report', 'Sleep spindle density and memory consolidation (example)', 'The paper states a 0.1 Hz high-pass filter; the analysis code applies 1 Hz. The authors have answered.', [{ title: 'Level', text: '1, machine-checked' }, { title: 'Score', text: '78 / 100' }, { title: 'Published', text: '5 Dec 2026' }])
- + `</ul><h2 class="section-title">How a review works</h2><ol class="eds-c-list">
- <li>The machine compares what the paper says with what the code does, and writes every finding with its evidence.</li>
- <li>The authors answer within 14 days and fix their own repository.</li>
- <li>Two reviewers, independently, confirm or reject each finding and write a signed assessment.</li>
- <li>An editor signs; the report is published with a DOI, a certificate and a badge.</li></ol></div>`;
-fs.writeFileSync(path.join(OUT, 'index.html'), page(NAME + ' (demonstration)', home));
+// ---- The home page: the latest real reports (none until the first is published), and how a review works.
+const how = `<h2 class="section-title" id="how">How a review works</h2><ol class="app-steps">
+<li>The machine reads the paper and its code. It compares every value the paper states (filters, epochs, baseline, ICA, statistics thresholds) with the value the code sets, and writes each finding with its evidence: the paper's sentence and the code's lines.</li>
+<li id="authors">The authors see the findings first. They have 14 days to answer each one. If the code needs a fix, they make it in their own repository: the journals never change anyone's code.</li>
+<li>At least two reviewers, each alone, read the findings and the authors' answers. They mark a finding when the machine is wrong. They answer the questions only a researcher can answer: does a difference change a result, is a step missing, is the statistical method right, can the analysis be redone. Each answer needs a written reason, and each review ends with an assessment signed with the reviewer's name.</li>
+<li>An editor reads the reviews side by side and signs the report. The report is published here, with its number, its score, the signed reviews and a badge for the code's README.</li></ol>`;
+const home = hero(NAME, 'Independent, signed peer review of the link between a paper and its code. The machine prepares the evidence in the open; human reviewers judge it and sign.', {
+  buttons: [{ linkUrl: '/reports.html', text: 'Read the reports', template: 'eds-c-buttonPlain' }, { linkUrl: '/apply.html', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
+ + `<div class="u-container"><h2 class="section-title">Latest code review reports</h2><ul id="home-reports" class="app-reports"></ul>
+<p id="home-none" class="app-meta" hidden>No report is published yet. The first reports come from a pilot on EEG and MEG papers whose authors agree to take part. <a href="/example-report.html">See what a report looks like</a>.</p>
+${how}<p><a href="/review.html">Try the review page on an invented example</a>.</p></div>` + reportCard;
+write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public.js'] }));
 
-const report = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
-  breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: 'index.html', position: '1' }, { name: 'Reports', url: 'index.html', position: '2' }, { name: 'OSCR-CR-2026-0012', url: '#', position: '3' }] },
+// ---- All the reports, 50 a page.
+write('reports.html', page('Reports (' + NAME + ')', hero('Code review reports', 'Every report published by ' + NAME + ', the latest first. A report is frozen when it is published.')
+ + `<div class="u-container"><ul id="all-reports" class="app-reports"></ul><p id="all-none" class="app-meta" hidden>No report is published yet.</p>
+<p class="app-pages"><a id="reports-prev" hidden>Newer reports</a> <a id="reports-next" hidden>Older reports</a></p></div>` + reportCard, { page: 'reports', scripts: ['app.js', 'public.js'] }));
+
+// ---- One report (report.html?id=OSCR-CR-YYYY-NNNN), filled from the API.
+write('report.html', page('Report (' + NAME + ')', `<div class="u-container">${say('report-say')}<div id="report-in" hidden>
+<p id="report-id" class="review-kicker"></p><h1 id="report-title" class="app-title"></h1>
+<p class="app-meta"><a id="report-doi" rel="noopener"></a>. <span id="report-level"></span></p>
+<div class="layout"><div>
+<h2 class="section-title">The editor's summary</h2><p id="report-summary"></p><p id="report-editor" class="app-meta"></p>
+<h2 class="section-title">What the machine compared</h2>
+<table class="findings"><thead><tr><th>Setting</th><th>The paper says</th><th>The code does</th><th>Verdict</th></tr></thead><tbody id="report-facts"></tbody></table>
+<section id="report-replies-section"><h2 class="section-title">The authors' answers</h2><ul id="report-replies"></ul></section>
+<section id="report-reviews-section"><h2 class="section-title">The signed reviews</h2><div id="report-reviews"></div></section>
+<h2 class="section-title">Sentence for the paper</h2><p id="report-sentence" class="cite"></p>
+</div><aside><div class="panel"><h3>Score</h3><p id="report-score" class="score"></p><p id="report-score-text"></p></div>
+<div class="panel"><h3>Badge</h3><p><img id="report-badge" alt=""></p><p class="app-meta">For the code's README, in Markdown:</p><pre id="report-badge-code" class="app-code"></pre></div></aside></div></div></div>`,
+  { page: 'report', scripts: ['app.js', 'public.js'] }));
+
+// ---- The reviewers and alumni who chose to be listed, by cohort.
+write('team.html', page('Reviewers (' + NAME + ')', hero('Reviewers', 'The people who review for ' + NAME + ', by cohort. Each cohort is named after a scientist of the past. Only those who chose to be listed appear here.')
+ + `<div class="u-container"><div id="team-list"></div><p id="team-none" class="app-meta" hidden>No reviewer is listed yet. <a href="/apply.html">Apply to review</a>.</p></div>`, { page: 'team', scripts: ['app.js', 'public.js'] }));
+
+// ---- The example report (invented), to show what a report looks like before the first is published.
+const example = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
+  breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: '/index.html', position: '1' }, { name: 'Reports', url: '/reports.html', position: '2' }, { name: 'An example', url: '/example-report.html', position: '3' }] },
   title: { headingLevel: '1', text: 'Code review report: Alpha-band phase predicts visual detection in a large EEG cohort (example)' },
-  subtitle: 'Report OSCR-CR-2026-0012. Paper DOI 10.0000/example.2026.001. Code at commit a1b2c3d.',
-  metadata: { isMetadataHorizontal: true, items: [{ text: 'Level 2, code peer reviewed' }, { text: 'Score 92 / 100' }, { text: '2 reviewers, 95 % agreement' }, { text: 'Published 12 Dec 2026' }] },
-  buttons: [{ linkUrl: '#', text: 'Download the certificate', template: 'eds-c-buttonPlain' }, { linkUrl: '#', text: 'Cite this report', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
+  subtitle: 'Report OSCR-CR-2026-0000 (example). Paper DOI 10.0000/example.2026.001.',
+  metadata: { isMetadataHorizontal: true, items: [{ text: 'Level 2, code peer reviewed' }, { text: 'Score 92 / 100' }, { text: '2 reviewers' }] } })
  + `<div class="u-container"><div class="layout"><div>`
- + R('eds-c-status-message', { type: 'success', ariaLabel: 'status', svgTitle: 'Success', iconURL: '#eds-i-check-circle-medium', withTitle: true, title: 'Certified: code peer reviewed', message: 'The code implements the analyses the paper describes. One difference was found and corrected by the authors before publication.' })
- + `<h2 class="section-title">Findings checked by the reviewers</h2>
+ + R('eds-c-status-message', { type: 'success', ariaLabel: 'status', svgTitle: 'Success', iconURL: '#eds-i-check-circle-medium', withTitle: true, title: 'Code peer reviewed', message: 'The code implements the analyses the paper describes. One difference was found; the authors corrected their code before the review.' })
+ + `<h2 class="section-title">What the machine compared</h2>
 <table class="findings"><thead><tr><th>Setting</th><th>The paper says</th><th>The code does</th><th>Verdict</th></tr></thead><tbody>
-<tr><td>High-pass filter</td><td>0.1 Hz</td><td><code>raw.filter(0.1, 40.)</code><br>preprocess.py, line 42</td><td class="verdict-ok">Same</td></tr>
-<tr><td>Low-pass filter</td><td>40 Hz</td><td><code>raw.filter(0.1, 40.)</code><br>preprocess.py, line 42</td><td class="verdict-ok">Same</td></tr>
-<tr><td>Epoch window</td><td>-200 to 800 ms</td><td><code>tmin=-0.2, tmax=0.8</code><br>epochs.py, line 17</td><td class="verdict-ok">Same</td></tr>
-<tr><td>Baseline</td><td>-200 to 0 ms</td><td><code>baseline=(-0.5, 0)</code><br>epochs.py, line 18</td><td class="verdict-gap">Different, corrected in version 1.1</td></tr>
-<tr><td>Permutations</td><td>1,000</td><td><code>n_permutations=1000</code><br>stats.py, line 88</td><td class="verdict-ok">Same</td></tr>
+<tr><td>High-pass filter</td><td>0.1 Hz</td><td>0.1 Hz (preprocess.py:42)</td><td class="verdict-ok">Same</td></tr>
+<tr><td>Low-pass filter</td><td>40 Hz</td><td>40 Hz (preprocess.py:42)</td><td class="verdict-ok">Same</td></tr>
+<tr><td>Epoch window</td><td>-200 to 800 ms</td><td>-0.2 to 0.8 s (epochs.py:17)</td><td class="verdict-ok">Same</td></tr>
+<tr><td>Baseline</td><td>-200 to 0 ms</td><td>-0.5 to 0 s (epochs.py:18)</td><td class="verdict-gap">Different</td></tr>
+<tr><td>Permutations</td><td>1,000</td><td>1000 (stats.py:88)</td><td class="verdict-ok">Same</td></tr>
 </tbody></table>
-<h2 class="section-title">Reviewers' assessment</h2>
-<p>"The pipeline is clear and every preprocessing step stated in the Methods is present in the code. The baseline window differed from the paper; the authors corrected the code and documented the change." Signed by the two reviewers (example names).</p>
-<h2 class="section-title">Sentence for the paper</h2><p class="cite">The code of this study was peer reviewed by ${NAME} (report OSCR-CR-2026-0012, doi:10.0000/oscr-cr.2026.0012).</p>
+<h2 class="section-title">The authors' answers</h2><ul><li><strong>On the baseline, the authors:</strong> the code used an older window; we changed it to -200 to 0 ms in version 1.1 and the results do not change.</li></ul>
+<h2 class="section-title">The signed reviews</h2>
+<section class="app-review"><h3>First reviewer (example name)</h3><p>The pipeline is clear and every preprocessing step stated in the Methods is present in the code. The baseline window differed from the paper; the authors corrected the code and said that the results do not change.</p></section>
+<h2 class="section-title">Sentence for the paper</h2><p class="cite">The link between this paper and its code was peer reviewed by ${NAME} (report OSCR-CR-2026-0000).</p>
 </div><aside>
-<div class="panel"><h3>Score</h3><p class="score">92</p><p>Weighted share of findings confirmed by both reviewers. 24 of 26 findings checked.</p></div>
-<div class="panel"><h3>Certificate and badge</h3><p>Certificate n. 0012, verifiable online. Dynamic badge for the repository README.</p></div>
-<div class="panel"><h3>Timeline</h3><p>Submitted 2 Nov 2026<br>Machine dossier 2 Nov 2026<br>Authors' answer 10 Nov 2026<br>Reviews 28 Nov 2026<br>Published 12 Dec 2026</p></div>
+<div class="panel"><h3>Score</h3><p class="score">92</p><p>The mean of the reviewers' scores, out of 100.</p></div>
 </aside></div></div>`;
-fs.writeFileSync(path.join(OUT, 'report.html'), page('Code review report (demonstration)', report));
+write('example-report.html', page('An example report (' + NAME + ')', example, { note: DEMO_NOTE, scripts: ['app.js'] }));
 
+// ---- The account: who you are, your application, your reviews, your papers, the editor's desk.
+write('account.html', page('Your account (' + NAME + ')', hero('Your account', 'Sign in with your ORCID iD. The journals never ask for your email address.')
+ + `<div class="u-container">${say('account-say')}
+<div id="account-out" hidden><p id="account-unavailable" class="app-meta" hidden>The journals are not open yet: sign-in comes with the first pilot.</p>
+<p>Sign in with ORCID to apply to review, to answer the findings on your own paper, or to review.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/account.html', id: 'sign-in' }) + `</div>
+<div id="account-in" hidden>
+<h2 class="section-title">You</h2><p><strong id="account-name"></strong>, ORCID <a id="account-orcid" rel="noopener"></a></p><p id="account-role"></p>
+<p><a id="apply-link" href="/apply.html">Apply to review</a> <a id="editor-link" href="/editor.html" hidden>The editor's desk</a></p>
+<h2 class="section-title">Your reviews</h2><ul id="my-reviews" class="app-list"></ul><p id="my-reviews-none" class="app-meta">No dossier is assigned to you.</p>
+<section id="my-papers-section" hidden><h2 class="section-title">Your papers</h2><p>The machine has read these papers of yours. Before any reviewer, you can answer each finding.</p><ul id="my-papers" class="app-list"></ul></section>
+<p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js'] }));
+
+// ---- The application to review: open to anyone, long on purpose. The exercise's excerpt is invented.
+const exercise = `<template id="exercise"><div class="app-exercise"><p class="review-kicker">The exercise (an invented excerpt)</p>
+<p class="review-sentence">Methods: "EEG data were band-pass filtered between 1 and 40 Hz, cut into epochs from 200 ms before to 800 ms after the stimulus, and corrected with the 200 ms before the stimulus as baseline. Epochs with a peak-to-peak amplitude above 100 µV were rejected. Conditions were compared with a cluster-based permutation test (1,000 permutations)."</p>
+<ol class="review-lines app-excerpt"><li><code>raw.filter(0.1, 40.)</code></li><li><code>epochs = mne.Epochs(raw, events, tmin=-0.2, tmax=0.8, baseline=(None, 0), reject=dict(eeg=150e-6))</code></li><li><code>evoked = epochs.average()</code></li><li><code>t, clusters, p, _ = permutation_cluster_test([a, b], n_permutations=100)</code></li></ol></div></template>`;
+const question = `<template id="question-template"><div class="eds-c-form__field app-question">`
+ + R('eds-c-textarea', { inputId: 'q-x', name: 'q-x', rows: 4, emptySuffix: true, label: { text: 'LABEL', emptySuffix: true }, hint: { hintText: 'HINT' } })
+   .replace('HINT', '<span></span>').replace(/>\s*LABEL\s*</, '><')
+ + `<p class="app-count app-meta" aria-live="polite"></p></div></template>`;
+const consent = (id, text) => R('eds-c-checkbox', { inputId: 'consent-' + id, name: id, value: 'yes', label: { text, cssClass: 'eds-c-checkbox__label', emptySuffix: true } });
+write('apply.html', page('Apply to review (' + NAME + ')', hero('Apply to review', 'Open to every researcher with an ORCID iD, with or without a sponsor. The application is long on purpose: the editors read every answer.')
+ + `<div class="u-container">${say('apply-say')}
+<div id="apply-out" class="panel" hidden><p>Sign in with your ORCID iD to apply. The journals never ask for your email address.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/apply.html', id: 'apply-sign-in' }) + `</div>
+<form id="apply-form" class="app-form" novalidate hidden>
+<p>What happens: the editors read your application. If they accept it, you join a named cohort for 6 months, you do 3 supervised reviews, then you review on your own. After 6 months you become an alumnus or alumna. Your draft is kept in this browser until you send it.</p>
+<div id="apply-questions"></div>
+<div class="eds-c-form__field"><label class="eds-c-label" for="sponsor">A sponsor's ORCID iD (optional)</label><p class="eds-c-hint">A reviewer or a researcher who knows your work. You can apply without one.</p><input id="sponsor" class="eds-c-form__input app-orcid" placeholder="0000-0000-0000-0000"></div>
+<h2 class="section-title">Your commitments</h2>`
+ + consent('honour', 'Honour code: my reviews will be my own judgement, I will say when I cannot tell, and I will declare every conflict of interest.')
+ + consent('term', 'I can give the hours I wrote above for 6 months, and I will do 3 supervised reviews first.')
+ + consent('signed', 'I agree that my reviews are published with my name and my ORCID iD.')
+ + consent('public', 'Optional: list my name and ORCID iD on the reviewers\' page.')
+ + `<div class="eds-l-cluster review-buttons">` + button('Send my application', { type: 'submit' }) + `</div></form></div>` + question + exercise,
+  { scripts: ['app.js', 'apply.js'] }));
+
+// ---- The authors' page (author.html?id=N): the findings on their paper, and their answer to each.
+write('author.html', page('Your paper (' + NAME + ')', `<div class="u-container">${say('author-say')}
+<div id="author-out" class="panel" hidden><p>Sign in with the ORCID iD listed on your paper.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/account.html', id: 'author-sign-in' }) + `</div>
+<div id="author-in" hidden><p class="review-kicker">The machine's findings on your paper</p><h1 id="author-title" class="app-title"></h1><p id="author-when"></p>
+<p>Below are the settings where the machine found a difference, or could not find the paper's value in the code. Answer what you wish: what the code really does, a fix you made in your repository, or why a difference does not change your results. The journals never change your code.</p>
+<div id="author-facts"></div><p id="author-matches" class="app-meta"></p>
+<h2 class="section-title">Anything else the reviewers should know</h2><div id="author-general"></div></div></div>`, { scripts: ['app.js', 'author.js'] }));
+
+// ---- The editor's desk.
+write('editor.html', page('The editor\'s desk (' + NAME + ')', `<div class="u-container"><h1 class="app-title">The editor's desk</h1>${say('editor-say')}
+<div id="editor-out" class="panel" hidden><p>Sign in with your ORCID iD.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/editor.html', id: 'editor-sign-in' }) + `</div>
+<div id="editor-in" hidden>
+<h2 class="section-title">Dossiers</h2>
+<p>A dossier is made on the Mac by <code>oscr findings dossier --doi D --out dossier.json</code>. Open it here: it goes to the authors for 14 days.</p>
+<p><label class="eds-c-label" for="upload">Open a dossier file</label> <input id="upload" type="file" accept=".json,application/json"></p>${say('upload-say')}
+<table class="findings"><thead><tr><th>N.</th><th>Paper</th><th>Status</th><th>Reviewers</th><th>Authors' answers</th><th>Report</th></tr></thead><tbody id="editor-dossiers"></tbody></table>
+<p id="editor-dossiers-none" class="app-meta" hidden>No dossier yet.</p>
+<section id="editor-dossier" class="app-dossier" hidden></section>
+<h2 class="section-title">Applications</h2><div id="editor-applications"></div><p id="editor-applications-none" class="app-meta" hidden>No application yet.</p>
+<h2 class="section-title">Cohorts</h2><ul id="editor-cohorts" class="app-list"></ul><p id="editor-cohorts-none" class="app-meta" hidden>No cohort yet.</p>
+<form id="cohort-form" class="app-inline" novalidate>
+<div class="eds-c-form__field"><label class="eds-c-label" for="cohort-id">Cohort id (letters, digits, hyphens)</label><input id="cohort-id" class="eds-c-form__input" placeholder="berger-2027"></div>
+<div class="eds-c-form__field"><label class="eds-c-label" for="cohort-name">Name</label><input id="cohort-name" class="eds-c-form__input" placeholder="Hans Berger cohort"></div>`
+ + button('Create the cohort', { type: 'submit', variant: 'secondary' }) + `</form>${say('cohort-say')}</div></div>`, { scripts: ['app.js', 'editor.js'] }));
+
+// ---- What the journals keep about a person. A draft until the owner reviews it (like the registry's).
+write('privacy.html', page('Privacy (' + NAME + ')', hero('Privacy', 'What ' + NAME + ' keeps about you, and why. This page is a draft until the journals open.')
+ + `<div class="u-container app-text">
+<h2 class="section-title">If you only read</h2><p>Reading the reports needs no account. The journals set no cookie for a reader and keep nothing about you.</p>
+<h2 class="section-title">If you sign in</h2><p>You sign in with ORCID. The journals receive your ORCID iD and the name your ORCID record shows. They never ask for, read or keep your email address. A cookie keeps you signed in; the journals keep only a fingerprint (a SHA-256) of it, never the cookie itself.</p>
+<h2 class="section-title">If you apply to review</h2><p>The journals keep your answers, your sponsor's ORCID iD if you give one, the date, and the editors' decision with their note. Only the editors read an application. If you ticked the box, your name, your ORCID iD and your cohort are shown on the reviewers' page.</p>
+<h2 class="section-title">If you review</h2><p>The journals keep each answer with its reason, the time you opened each question and the time you recorded it, your marks on the machine's findings, your assessment, your signature and your score. No other reviewer sees them before the editor decides. When the report is published, your assessment, your name, your ORCID iD and your score are published with it.</p>
+<h2 class="section-title">If you are an author of a reviewed paper</h2><p>The journals know you are an author from the ORCID iDs listed on the paper. Your answers to the findings are kept, read by the reviewers and the editor, and published with the report, with your name.</p>
+<h2 class="section-title">What leaves</h2><p>Nothing is sold or shared. The journals run on Cloudflare (their servers and their database). A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
+</div>`, { scripts: ['app.js'] }));
+
+write('404.html', page('Page not found (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Page not found</h1><p>This page does not exist. <a href="/index.html">Go to the home page</a> or <a href="/reports.html">read the reports</a>.</p></div>`, { scripts: ['app.js'] }));
 
 // The structured review page (phase 3). Part 1: what the machine checked (every value of the paper against the
 // code, with its evidence; the reviewer may mark it wrong). Part 2: the questions that need a researcher's
@@ -101,7 +204,6 @@ fs.writeFileSync(path.join(OUT, 'report.html'), page('Code review report (demons
 // fills them. A real dossier comes from `oscr findings dossier`.
 const errorBox = (id) => `<div id="${id}" hidden>` + R('eds-c-error-message', { errorInputId: id, icon: '#eds-i-warning-filled-medium', text: 'ERRTEXT' })
   .replace('ERRTEXT', `<span id="${id}-text"></span>`) + '</div>';
-const button = (text, opts = {}) => R('eds-c-button', Object.assign({ text, template: 'eds-c-buttonPlain' }, opts));
 const demoDossier = fs.readFileSync(path.join(__dirname, 'demo-dossier.json'), 'utf8');
 JSON.parse(demoDossier); // a broken example stops the build
 const templates = '<template id="radio-template">' + R('eds-c-radio', { inputId: 'answer-x', name: 'answer', value: 'x',
@@ -109,10 +211,11 @@ const templates = '<template id="radio-template">' + R('eds-c-radio', { inputId:
   + '<template id="flag-template">' + R('eds-c-checkbox', { inputId: 'wrong-x', name: 'wrong', value: 'yes',
     label: { text: 'The machine is wrong here', cssClass: 'eds-c-checkbox__label', emptySuffix: true } }) + '</template>';
 const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
-  breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: 'index.html', position: '1' }, { name: 'Structured review', url: '#', position: '2' }] },
+  breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: '/index.html', position: '1' }, { name: 'Structured review', url: '/review.html', position: '2' }] },
   title: { headingLevel: '1', text: 'Structured review' },
   subtitle: 'The machine has compared every value of the paper with the code. You judge what needs a researcher: whether a difference changes a result, whether a step is missing, whether the method is right, whether the analysis can be redone.' })
  + `<div class="u-container">
+<p id="review-status" class="app-say is-ok" role="status" hidden></p>
 <div id="demo-banner" class="review-demo" hidden>This dossier is an example: the paper, the code and the findings are invented.</div>
 <div id="load-error" hidden>` + R('eds-c-status-message', { type: 'error', ariaLabel: 'error', svgTitle: 'Error', iconURL: '#eds-i-warning-filled-medium', id: 'load-error-text', message: '' }) + `</div>
 <div class="review-paper"><p class="review-kicker">The paper under review</p><h2 id="paper-title" class="review-paper-title"></h2>
@@ -126,7 +229,7 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
 <form id="card-form" class="review-card" novalidate>
 <p id="card-count" class="review-kicker" tabindex="-1"></p><h3 id="card-question" class="review-setting"></h3><p id="card-help" class="review-question"></p>
 <div id="card-context" class="review-context"></div>
-` + R('eds-c-fieldset', { legend: 'Your answer', inputs: [] }).replace('<div class="eds-l-stack"', '<div id="options" class="eds-l-stack"')
+` + R('eds-c-fieldset', { legend: 'Your answer', inputs: [] }).replace('<div class="eds-l-stack" style="">', '<div id="options" class="eds-l-stack">')
  + R('eds-c-textarea', { inputId: 'justification', name: 'justification', rows: 5, emptySuffix: true,
     label: { text: 'Why? Say what you looked at and what you conclude', emptySuffix: true },
     hint: { hintText: 'At least MIN words, in your own words. This is part of your signed review.' } })
@@ -152,9 +255,9 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
 </div><aside class="review-side"><div class="panel"><h3>Questions</h3><p id="progress" class="review-hint"></p><ol id="card-list" class="review-list"></ol>
 <p id="saved" class="review-hint" aria-live="polite"></p>` + button('Erase my answers', { type: 'button', id: 'clear', variant: 'tertiary' }) + `</div>
 <div class="panel"><h3>How this review works</h3><p>The machine does the mechanical work: it compares the values of the paper with the code. You give what only a researcher can give: a judgement on what the differences mean, on the method, and on whether the work can be redone.</p>
-<p>Write why you answer each question. Your words are part of your signed review.</p><p>Your answers stay in this browser until you download your review.</p></div></aside></div></div>` + templates;
-const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="review.js"></script>';
-fs.writeFileSync(path.join(OUT, 'review.html'), page('Structured review (' + NAME + ')', review, { note: '', tail: embedded }));
-fs.copyFileSync(path.join(__dirname, 'review.js'), path.join(OUT, 'review.js'));
+<p>Write why you answer each question. Your words are part of your signed review.</p><p id="side-keep">Your answers stay in this browser until you download your review.</p></div></aside></div></div>` + templates;
+const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="/review.js"></script>';
+write('review.html', page('Structured review (' + NAME + ')', review, { scripts: ['app.js'], tail: embedded }));
+for (const js of ['app.js', 'review.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
 
 console.log('built ' + OUT);
