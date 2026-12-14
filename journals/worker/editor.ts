@@ -5,7 +5,8 @@
 //   GET  /api/editor/dossier/<id>                            everything: authors' replies, every answer, flags
 //   POST /api/editor/status        {dossier, status}         authors -> review -> decided
 //   POST /api/editor/assign        {dossier, orcid, training} a reviewer to a dossier (21 days); a real review only
-//                                                            after TRAINING_REVIEWS finished training reviews
+//                                                            after TRAINING_REVIEWS finished training reviews (an
+//                                                            editor reviews without a term or training)
 //   POST /api/editor/feedback      {dossier, orcid, text}    the editor's note on a training review
 //   GET  /api/editor/applications                            the applications, pending first
 //   POST /api/editor/decide        {orcid, decision, cohort, note}   accepted: reviewer for 6 months
@@ -47,15 +48,21 @@ export function validDossier(d: unknown): d is Dossier {
 
 async function upload(w: Who, request: Request, t: number) {
   const body = await readJson(request, MAX_DOSSIER + 1024);
-  const d = body?.dossier;
-  if (!validDossier(d)) return problem(400, "bad_dossier", "This is not a dossier of format oscr-journals-dossier-2.", w.cookies);
-  if ((d as unknown as { demo?: boolean }).demo) return problem(400, "demo", "The example dossier is not a paper.", w.cookies);
-  const text = JSON.stringify(d);
-  const r = await w.db
+  return keepDossier(w.db, body?.dossier, t, w.cookies);
+}
+
+/** Checks and keeps one dossier (the editor's page, or the Mac's `oscr journals upload`). The same paper
+ *  is never open twice: a second dossier waits until the first is published. */
+export async function keepDossier(db: D1Database, d: unknown, t: number, cookies: string[] = []): Promise<Response> {
+  if (!validDossier(d)) return problem(400, "bad_dossier", "This is not a dossier of format oscr-journals-dossier-2.", cookies);
+  if ((d as unknown as { demo?: boolean }).demo) return problem(400, "demo", "The example dossier is not a paper.", cookies);
+  const open = await db.prepare("SELECT id FROM dossiers WHERE doi = ? AND status != 'published'").bind(d.paper.doi).first<{ id: number }>();
+  if (open) return problem(409, "open", `This paper already has an open dossier (${open.id}).`, cookies);
+  const r = await db
     .prepare("INSERT INTO dossiers (doi, body, authors_due, created_at) VALUES (?, ?, ?, ?)")
-    .bind(d.paper.doi, text, t + AUTHORS_DAYS * DAY, t)
+    .bind(d.paper.doi, JSON.stringify(d), t + AUTHORS_DAYS * DAY, t)
     .run();
-  return json({ ok: true, id: r.meta.last_row_id, authors_due: t + AUTHORS_DAYS * DAY }, 200, w.cookies);
+  return json({ ok: true, id: r.meta.last_row_id, authors_due: t + AUTHORS_DAYS * DAY }, 200, cookies);
 }
 
 async function list(w: Who) {
@@ -135,10 +142,11 @@ async function assign(w: Who, body: Record<string, unknown> | null, t: number) {
   const orcid = orcidId(body?.orcid);
   const p = orcid ? await w.db.prepare("SELECT id, role, term_ends FROM people WHERE orcid = ?").bind(orcid).first<{ id: string; role: string; term_ends: number | null }>() : null;
   if (!p) return problem(404, "unknown_person", "This ORCID iD has never signed in to the journals.", w.cookies);
-  if (p.role !== "reviewer" || (p.term_ends ?? 0) < t) return problem(409, "not_reviewer", "This person is not a reviewer in term.", w.cookies);
+  const isEditor = w.isEditor(orcid);
+  if (!isEditor && (p.role !== "reviewer" || (p.term_ends ?? 0) < t)) return problem(409, "not_reviewer", "This person is not a reviewer in term.", w.cookies);
   const d = JSON.parse(row.body) as Dossier;
   if ((d.paper.authors_orcid ?? []).includes(orcid)) return problem(409, "author", "An author never reviews their own paper.", w.cookies);
-  if (!training) {
+  if (!training && !isEditor) {
     const done = await trainingDone(w, p.id);
     if (done < TRAINING_REVIEWS) return problem(409, "training", `This reviewer has finished ${done} of the ${TRAINING_REVIEWS} training reviews: assign a training review first.`, w.cookies);
   }

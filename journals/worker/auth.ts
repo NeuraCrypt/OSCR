@@ -112,6 +112,9 @@ export interface Who {
   session: Session;
   person: Person;
   editor: boolean;
+  /** Whether an ORCID iD is an editor's (EDITOR_ORCIDS): an editor reviews without a reviewer's term or
+   *  training, since the editors set the standard the training teaches. */
+  isEditor: (orcid: string) => boolean;
   cookies: string[];
 }
 
@@ -137,7 +140,7 @@ export async function signedIn(request: Request, env: JournalsEnv, t: number, po
     return problem(403, "bad_csrf", "This page is out of date: reload it, then try again.");
   }
   const slid = await touchSession(db, session, value, t);
-  return { db, key: env.SESSION_KEY, session, person, editor: isEditor(env, person.orcid), cookies: slid ? [slid] : [] };
+  return { db, key: env.SESSION_KEY, session, person, editor: isEditor(env, person.orcid), isEditor: (o) => isEditor(env, o), cookies: slid ? [slid] : [] };
 }
 
 export async function me(request: Request, env: JournalsEnv, t: number): Promise<Response> {
@@ -153,8 +156,8 @@ export async function me(request: Request, env: JournalsEnv, t: number): Promise
       signed_in: true,
       available: true,
       person: { orcid: p.orcid, name: p.display_name, role: p.role, cohort: p.cohort, cohort_name: cohort?.name ?? null, term_ends: p.term_ends, public: !!p.public },
-      // Real reviews come after TRAINING_REVIEWS finished training reviews.
-      training: { done: training, needed: TRAINING_REVIEWS },
+      // Real reviews come after TRAINING_REVIEWS finished training reviews; an editor needs none.
+      training: { done: training, needed: w.editor ? 0 : TRAINING_REVIEWS },
       editor: w.editor,
       application,
       csrf: await csrfToken(w.key, w.session.idHash),

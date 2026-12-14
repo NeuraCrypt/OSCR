@@ -316,3 +316,28 @@ test("the public figures and the Atom feed count what is published", async () =>
   assert.match(text, /<entry><id>https:\/\/journals\.test\/report\.html\?id=OSCR-CR-\d{4}-0001<\/id>/);
   assert.ok(text.includes("&lt;b&gt;&amp;") && !text.includes("<b>"), "every text is escaped");
 });
+
+test("an editor reviews without a term or training; the Mac uploads dossiers with its token; one open dossier a paper", async () => {
+  const id = await upload();
+  assert.equal((await editor.post("/api/editor/dossier", { dossier: paperDossier() })).status, 409, "the same paper is open already");
+  await editor.post("/api/editor/status", { dossier: id, status: "review" });
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.editor })).status, 200, "an editor needs no training");
+  assert.equal((await editor.get("/api/me")).training.needed, 0);
+  await review(editor, id, (c) => c.options[0].value);
+  assert.equal((await editor.post(`/api/review/${id}/finish`, { assessment: many(110), name: "Editor", honour: true })).status, 200);
+
+  const token = "m".repeat(48);
+  const d = paperDossier();
+  d.paper.doi = "10.1234/from.the.mac";
+  const call = (auth: string, body: unknown) => w.browser().fetch("/api/mac/dossier", { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await call(`Bearer ${token}`, { dossier: d })).status, 401, "no MAC_TOKEN set: closed");
+  w.env.MAC_TOKEN = token;
+  assert.equal((await call(`Bearer ${"x".repeat(48)}`, { dossier: d })).status, 401);
+  assert.equal((await call(`Bearer ${token}`, { dossier: { format: "other" } })).status, 400);
+  const res = await call(`Bearer ${token}`, { dossier: d });
+  assert.equal(res.status, 200);
+  const macId = (await res.json()).id;
+  assert.equal((await call(`Bearer ${token}`, { dossier: d })).status, 409, "once while open");
+  const list = (await editor.get("/api/editor/dossiers")).dossiers as { id: number; doi: string }[];
+  assert.ok(list.some((x) => x.id === macId && x.doi === "10.1234/from.the.mac"));
+});

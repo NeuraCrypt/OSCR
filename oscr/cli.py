@@ -374,8 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     ze.add_argument("--create", action="store_true", help="community: create it when it does not exist")
     ze.add_argument("--dry-run", action="store_true", help="deposit: show the record without sending anything")
 
-    jo = sp.add_parser("journals", help="OSCR Journals: a Zenodo DOI for each level-2 report (sandbox by default)")
-    jo.add_argument("action", choices=["deposit"])
+    jo = sp.add_parser("journals", help="OSCR Journals: deposit = a Zenodo DOI for each level-2 report (sandbox by "
+                                        "default); upload = send review dossiers to the journals")
+    jo.add_argument("action", choices=["deposit", "upload"])
+    jo.add_argument("files", nargs="*", help="upload: the dossier files (`oscr findings dossier --out`)")
     jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
     jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
     jo.add_argument("--community", default=cfg.get("OSCR_JOURNALS_COMMUNITY", ""))
@@ -789,6 +791,11 @@ def main(argv: list[str] | None = None) -> int:
                                      window_days=a.window))
         elif a.command == "zenodo":
             _zenodo(con, a)
+        elif a.command == "journals" and a.action == "upload":
+            from . import journalsdoi
+            if not a.files:
+                raise SystemExit("journals upload needs one or more dossier files")
+            print(json.dumps(journalsdoi.upload(a.url, a.files)))
         elif a.command == "journals":
             from . import journalsdoi, zenodo
             inv = zenodo.Invenio(a.instance, api_token=zenodo.token(a.instance))

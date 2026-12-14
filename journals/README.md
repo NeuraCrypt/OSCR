@@ -142,5 +142,10 @@ own application is on ORCID's sandbox, where real iDs do not exist.
   `org.oscr.journals-mac` = the Worker's secret `MAC_TOKEN`, made by the setup script). Level 1 never.
 - **Public figures** (`/api/stats`, on the home page) and an **Atom feed** of the reports (`/feed.xml`).
 
-**Not built yet**: the upload of dossiers from the Mac without the editor's page, reminders (in the site
-only: no email), levels 3 and 4 (they need running the authors' code: D00-11, the owner's decision).
+- **Dossiers from the Mac** (`oscr journals upload FILE...`, `POST /api/mac/dossier` with the Mac's token):
+  checked like the editor's upload; one open dossier a paper (a second waits until the first is published).
+- **Editors review** without a reviewer's term or training: they set the standard the training teaches. A
+  level-2 report still needs two finished reviews.
+
+**Not built yet**: reminders (in the site only: no email), levels 3 and 4 (they need running the authors'
+code: D00-11, the owner's decision).

@@ -62,3 +62,29 @@ def test_only_level_2_gets_a_doi_and_only_a_real_one_goes_back(tmp_path, monkeyp
     t = journalsdoi.deposit("https://j.test", real, state=state, http=journals(written), token="m" * 40, report=lambda m: None)
     assert t["written_back"] == 1
     assert written == [("Bearer " + "m" * 40, {"report": "OSCR-CR-2026-0001", "doi": "10.5281/zenodo.9"})]
+
+
+def test_upload_sends_each_dossier_with_the_mac_token_and_keeps_the_key_file_home(tmp_path):
+    sent = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        assert req.url.path == "/api/mac/dossier"
+        body = json.loads(req.content)
+        sent.append((req.headers["Authorization"], body["dossier"]["paper"]["doi"]))
+        if body["dossier"]["paper"]["doi"] == "10.1/open":
+            return httpx.Response(409, json={"error": {"code": "open", "message": "This paper already has an open dossier (1)."}})
+        return httpx.Response(200, json={"ok": True, "id": len(sent)})
+
+    files = []
+    for name, doi in (("a.json", "10.1/a"), ("b.json", "10.1/open")):
+        p = tmp_path / name
+        p.write_text(json.dumps({"format": "oscr-journals-dossier-2", "paper": {"doi": doi}}))
+        files.append(p)
+    key = tmp_path / "a.key.json"
+    key.write_text("{}")
+    http = httpx.Client(base_url="https://j.test", transport=httpx.MockTransport(handle))
+    said = []
+    counts = journalsdoi.upload("https://j.test", [*files, key], http=http, token="k" * 48, report=said.append)
+    assert counts == {"kept": 1, "open": 1, "refused": 0}
+    assert sent == [("Bearer " + "k" * 48, "10.1/a"), ("Bearer " + "k" * 48, "10.1/open")]
+    assert any("key file stays" in s for s in said)

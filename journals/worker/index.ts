@@ -11,7 +11,7 @@ import { callback, me, ready, signedIn, signout, start } from "./auth.ts";
 import { editor } from "./editor.ts";
 import { now, type JournalsEnv } from "./env.ts";
 import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
-import { macZenodo } from "./mac.ts";
+import { macDossier, macZenodo } from "./mac.ts";
 import { badge, feed, report, reportByDoi, reports, stats, team } from "./public.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
 
@@ -65,6 +65,7 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
 
   if (!ready(env)) return problem(503, "not_configured", "The journals are not set up yet.");
   if (path === "/api/mac/zenodo" && request.method === "POST") return macZenodo(request, env);
+  if (path === "/api/mac/dossier" && request.method === "POST") return macDossier(request, env, t);
   if (get && path === "/api/reports") return reports(env.JOURNALS, url);
   if (get && path === "/api/team") return team(env.JOURNALS, t);
   if (get && path === "/api/stats") return stats(env.JOURNALS, t);
