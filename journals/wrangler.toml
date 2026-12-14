@@ -18,11 +18,22 @@ not_found_handling = "404-page"
 # The API and the badges run the Worker's code; every page is a static asset, free and unlimited.
 run_worker_first = ["/api/*", "/badge/*", "/feed.xml"]
 
+# The emails to the authors who submit a paper (journals/worker/mail.ts): the sender here, Resend's key as
+# the secret RESEND_API_KEY. Without the key, nothing is sent and the submission page asks no address.
+[vars]
+MAIL_FROM = "OSCR Journals <journals@openscicode.org>"
+
+# The submitted files, until the Mac takes them (Workers KV, free plan; the id is written by the setup).
+[[kv_namespaces]]
+binding = "FILES"
+id = "SET-BY-tools/setup_journals.sh"
+
 [[d1_databases]]
 binding = "JOURNALS"
 database_name = "oscr_journals"
 database_id = "842f328d-c610-49ad-9f8c-6a8c14de3774"
 migrations_dir = "../migrations/d1-journals"
 
-# Secrets (never here): SESSION_KEY, ORCID_CLIENT_ID, ORCID_CLIENT_SECRET, EDITOR_ORCIDS, and
+# Secrets (never here): SESSION_KEY, ORCID_CLIENT_ID, ORCID_CLIENT_SECRET, EDITOR_ORCIDS, MAC_TOKEN,
+# RESEND_API_KEY, and
 # ORCID_ISSUER=https://orcid.org once the ORCID application leaves the sandbox.

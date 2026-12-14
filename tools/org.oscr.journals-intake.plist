@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  OSCR Journals, every hour: the papers authors submitted (oscr/journalsintake.py). Takes each waiting file
+  from the journals' Worker, reads it as text, reads the repository's scripts as text (nothing of the
+  authors' code runs, D00-11), and sends the review dossier, or closes the submission with its reason. No
+  language model, no GPU: it may run at any hour. Runs from the journals' worktree (@ROOT@), writes only
+  @REVIEW@/findings.db and @REVIEW@/submissions/. Template: @ROOT@, @REVIEW@ and @LOGS@ are replaced at install.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.oscr.journals-intake</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>@ROOT@/.venv/bin/python</string>
+    <string>-m</string>
+    <string>oscr</string>
+    <string>journals</string>
+    <string>intake</string>
+    <string>--findings-db</string>
+    <string>@REVIEW@/findings.db</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@ROOT@</string>
+
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@LOGS@/journals-intake.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOGS@/journals-intake.log</string>
+</dict>
+</plist>

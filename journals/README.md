@@ -147,5 +147,22 @@ own application is on ORCID's sandbox, where real iDs do not exist.
 - **Editors review** without a reviewer's term or training: they set the standard the training teaches. A
   level-2 report still needs two finished reviews.
 
+- **Authors submit** (the owner's decision of 2026-12-14): `submit.html`, signed in with ORCID, a PDF or a
+  Word .docx (at most 20 MB) and the address of a public repository (GitHub, GitLab, Bitbucket, Codeberg),
+  an optional DOI (without one the paper is `OSCR-SUB-<n>`), whether the report may quote the paper (CC BY),
+  three commitments. The file waits in Workers KV (`FILES`, free plan) until the Mac takes it:
+  `oscr journals intake` every hour (`tools/org.oscr.journals-intake.plist`, `oscr/journalsintake.py`) reads
+  it as text (Word's own paragraphs and headings, or the PDF's lines joined back, pypdf), writes a small JATS
+  document so the alignment and the findings engine read it unchanged, reads the repository's scripts the
+  harvester's way (nothing runs), and sends the dossier with the submitter as the author; the Worker then
+  deletes the file. A submission the machine cannot read is closed with a sentence the author can act on.
+  At most 3 open submissions a person, 5 a day.
+- **Emails to the authors who submit**, and to them only (`journals/worker/mail.ts`): received, findings
+  ready, report published (or closed, with the reason). Through Resend's API (free plan: 3,000 a month, 100 a
+  day): the secret `RESEND_API_KEY` and the var `MAIL_FROM`. Cloudflare's own Email Service sends only to
+  verified addresses on the free plan. Without the key the page asks no address. The address is never
+  shown, never sent to the Mac, and blanked after the last message. The registry's authors whose papers are
+  reviewed from the registry are not emailed.
+
 **Not built yet**: reminders (in the site only: no email), levels 3 and 4 (they need running the authors'
 code: D00-11, the owner's decision).

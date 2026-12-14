@@ -42,6 +42,25 @@
     $('editor-dossiers-none').hidden = body.children.length > 0;
   }
 
+  const SUB = { waiting_file: 'no file', received: 'file waiting for the Mac', taken: 'the Mac is reading it', dossier: 'dossier made', closed: 'closed' };
+  async function submissions() {
+    const res = await J.api('/api/editor/submissions');
+    const body = $('editor-submissions');
+    body.replaceChildren();
+    for (const s of (res.ok && res.data.submissions) || []) {
+      const tr = J.el('tr');
+      const who = J.el('td');
+      who.append(J.link('https://orcid.org/' + s.orcid, s.display_name || s.orcid));
+      const paper = J.el('td', '', s.title);
+      paper.append(J.el('span', 'app-meta', ' ' + s.repo + (s.doi ? ', doi:' + s.doi : '')));
+      tr.append(J.el('td', '', String(s.id)), paper, who,
+        J.el('td', '', s.file_type ? s.file_type.toUpperCase() + ', ' + Math.round(s.file_bytes / 1024) + ' KB' : ''),
+        J.el('td', '', (SUB[s.status] || s.status) + (s.note ? ': ' + s.note : '')), J.el('td', '', s.dossier_id ? String(s.dossier_id) : ''));
+      body.append(tr);
+    }
+    $('editor-submissions-none').hidden = body.children.length > 0;
+  }
+
   async function open(id) {
     const res = await J.api('/api/editor/dossier/' + id);
     const root = $('editor-dossier');
@@ -216,6 +235,7 @@
       await cohorts(); await applications();
     });
     await dossiers();
+    await submissions();
     await cohorts();
     await applications();
   }

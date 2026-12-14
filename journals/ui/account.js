@@ -54,7 +54,26 @@
       papers.append(li);
     }
     $('my-papers-section').hidden = papers.children.length === 0;
+
+    const subs = await J.api('/api/my/submissions');
+    const sl = $('my-submissions');
+    sl.replaceChildren();
+    for (const s of (subs.ok && subs.data.submissions) || []) {
+      const li = J.el('li');
+      li.append(s.dossier_id ? J.link('/author.html?id=' + s.dossier_id, s.title) : J.el('span', '', s.title));
+      li.append(J.el('span', 'app-meta', ' ' + (SUBMISSION[s.status] || s.status) + (s.note ? ' ' + s.note : '')));
+      sl.append(li);
+    }
+    $('my-submissions-section').hidden = sl.children.length === 0;
   }
+
+  const SUBMISSION = {
+    waiting_file: 'The file was not received: submit again.',
+    received: 'Received. The machine reads it within the hour.',
+    taken: 'The machine is reading it.',
+    dossier: 'The findings are ready: answer them.',
+    closed: 'Closed.',
+  };
 
   $('sign-out').addEventListener('click', async () => {
     await J.api('/api/signout', {});

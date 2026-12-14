@@ -101,7 +101,7 @@
     $('demo-banner').hidden = !d.demo;
     $('paper-title').textContent = d.paper.title || d.paper.doi;
     $('paper-meta').textContent = [d.paper.journal, d.paper.published, 'DOI ' + d.paper.doi].filter(Boolean).join('. ') + '.';
-    $('paper-link').href = 'https://doi.org/' + encodeURI(d.paper.doi);
+    if (/^10\./.test(d.paper.doi)) $('paper-link').href = 'https://doi.org/' + encodeURI(d.paper.doi); else $('paper-link').removeAttribute('href');
     $('min-words').textContent = String(d.rules.justification_min_words);
     $('assessment-range').textContent = d.rules.assessment_words.join(' to ');
     state = restore() || { started: new Date().toISOString(), answers: {}, flags: {}, assessment: '', missed: '', name: '', honour: false };

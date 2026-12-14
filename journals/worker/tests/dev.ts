@@ -16,6 +16,7 @@ const DIST = new URL("../../ui/dist/", import.meta.url).pathname;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
 
 const w = world();
+w.env.MAC_TOKEN = "dev-mac-token-0123456789-0123456789-abcdef";
 w.env.ASSETS = {
   async fetch(request: Request) {
     let path = normalize(decodeURIComponent(new URL(request.url).pathname));

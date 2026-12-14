@@ -3,29 +3,36 @@
 // the same token as the secret MAC_TOKEN. Nothing else is written this way, and a DOI once set never changes.
 //
 //   POST /api/mac/zenodo    Authorization: Bearer <token>   {report, doi}
-//   POST /api/mac/dossier   Authorization: Bearer <token>   {dossier}   checked like the editor's upload
+//   POST /api/mac/dossier   Authorization: Bearer <token>   {dossier, submission?}   checked like the editor's
+//                           upload; with a submission, its submitter answers as the author (submit.ts)
 
-import { sameText, sha256Hex } from "../../website/worker/account/crypto.ts";
 import { readJson } from "../../website/worker/account/guard.ts";
 import { json, problem } from "../../website/worker/account/http.ts";
 import { keepDossier, MAX_DOSSIER } from "./editor.ts";
 import type { JournalsEnv } from "./env.ts";
+import { fromMac, notMac } from "./macauth.ts";
+import { linkDossier, openSubmission } from "./submit.ts";
 
 const REPORT_ID = /^OSCR-CR-\d{4}-\d{4}$/;
 const DOI = /^10\.\d{4,9}\/[^\s]{1,200}$/;
 
-async function fromMac(request: Request, env: JournalsEnv): Promise<boolean> {
-  const given = /^Bearer\s+(\S{32,200})$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "";
-  // Both sides hashed first: the comparison takes the same time whatever the token's length.
-  return !!env.MAC_TOKEN && env.MAC_TOKEN.length >= 32 && !!given && sameText(await sha256Hex(given), await sha256Hex(env.MAC_TOKEN));
-}
-
-const notMac = () => problem(401, "mac_only", "Only the journals' own Mac may write here.");
-
 export async function macDossier(request: Request, env: JournalsEnv, t: number): Promise<Response> {
   if (!(await fromMac(request, env))) return notMac();
   const body = await readJson(request, MAX_DOSSIER + 1024);
-  return keepDossier(env.JOURNALS!, body?.dossier, t);
+  const sub = body?.submission === undefined ? null : Number(body.submission);
+  if (sub !== null) {
+    const open = Number.isInteger(sub) ? await openSubmission(env.JOURNALS!, sub) : null;
+    if (!open) return problem(404, "not_found", "No such open submission.");
+    const d = body?.dossier as { paper?: { authors_orcid?: unknown } } | undefined;
+    const authors = Array.isArray(d?.paper?.authors_orcid) ? d.paper.authors_orcid : [];
+    if (!authors.includes(open.orcid)) return problem(400, "author", "A submission's dossier names its submitter among the authors.");
+  }
+  const res = await keepDossier(env.JOURNALS!, body?.dossier, t);
+  if (sub !== null && res.status === 200) {
+    const kept = (await res.clone().json()) as { id: number };
+    await linkDossier(env.JOURNALS!, env, sub, kept.id, new URL(request.url).origin, t);
+  }
+  return res;
 }
 
 export async function macZenodo(request: Request, env: JournalsEnv): Promise<Response> {

@@ -268,8 +268,38 @@ def build(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str
     rows = _rows(out, doi)
     if not rows:
         raise ValueError(f"{doi}: no finding (run `oscr findings run --doi {doi}` first)")
-    chosen = select(rows)
     paras, files, a = _context(source, cache, rows[0]["article_id"])
+    paper = {"doi": doi, "title": a["title"] if a else "", "journal": a["journal"] if a else "",
+             "published": a["published"] if a else "", "licence": a["license"] if a else "",
+             "authors_orcid": _author_orcids(source, rows[0]["article_id"])}
+    return assemble(out, rows, paras, files, paper, _repository(source, rows[0]["article_id"]))
+
+
+def build_submission(out: sqlite3.Connection, ident: str, jats: str, files: list[dict], paper: dict) -> tuple[dict, dict]:
+    """The dossier of a paper an author submitted (oscr/journalsintake.py): its text and its code come from
+    the submission, not from the harvester's database. ``paper`` gives title, licence and authors_orcid."""
+    rows = _rows(out, ident)
+    paras = findings.paragraphs(jats)
+    texts = {(f["repo"], f["path"]): f["text"] for f in files if f.get("text")}
+    repos: dict[str, dict] = {}
+    for f in files:
+        repo = repos.setdefault(f["repo"], {"repo": f["repo"], "files": [], "more": 0, "readme": False})
+        if _README.search(f["path"]):
+            repo["readme"] = True
+        if len(repo["files"]) < MAX_FILES:
+            repo["files"].append({"path": f["path"], "language": f.get("language") or "", "lines": f.get("lines")})
+        else:
+            repo["more"] += 1
+    meta = {"doi": ident, "title": paper.get("title", ""), "journal": paper.get("journal", ""),
+            "published": paper.get("published", ""), "licence": paper.get("licence", ""),
+            "authors_orcid": list(paper.get("authors_orcid", []))}
+    return assemble(out, rows, paras, texts, meta, list(repos.values()))
+
+
+def assemble(out: sqlite3.Connection, rows: list[sqlite3.Row], paras: list, files: dict[tuple[str, str], str],
+             paper: dict, repositories: list[dict]) -> tuple[dict, dict]:
+    """Facts and questions from a paper's findings, its paragraphs and its code's texts."""
+    chosen = select(rows)
     text_of = {p.index: p.text for p in paras}
     model = _model_answers(out, [r["id"] for r in chosen["differences"]])
     facts = []
@@ -292,17 +322,15 @@ def build(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str
     for n, c in enumerate(cards, 1):
         c["id"] = f"c{n:02d}"
 
-    key = {"format": FORMAT + "-key", "doi": doi, "facts": {f["id"]: f["finding"] for f in facts}}
+    key = {"format": FORMAT + "-key", "doi": paper["doi"], "facts": {f["id"]: f["finding"] for f in facts}}
     for f in facts:
         del f["finding"]  # the reviewer's page never needs the machine's row numbers
     dossier = {
         "format": FORMAT,
-        "paper": {"doi": doi, "title": a["title"] if a else "", "journal": a["journal"] if a else "",
-                  "published": a["published"] if a else "", "licence": a["license"] if a else "",
-                  "authors_orcid": _author_orcids(source, rows[0]["article_id"])},
+        "paper": paper,
         "method": findings.METHOD,
         "facts": facts,
-        "repositories": _repository(source, rows[0]["article_id"]),
+        "repositories": repositories,
         "cards": cards,
         "rules": {"justification_min_words": 15, "assessment_words": [100, 250]},
     }

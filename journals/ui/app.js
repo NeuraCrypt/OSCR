@@ -35,6 +35,17 @@
     try { data = await r.json(); } catch (e) { data = { error: { message: 'The journals answered something unexpected.' } }; }
     return { ok: r.ok, status: r.status, data };
   }
+  /** A file as the request's whole body (a submitted paper), with the session's CSRF token. */
+  async function sendFile(path, file, type) {
+    const m = await whoami();
+    let r;
+    try {
+      r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': type, 'X-CSRF-Token': (m && m.csrf) || '' }, body: file });
+    } catch (e) { return { ok: false, status: 0, data: { error: { message: 'The journals cannot be reached. Check your connection and try again.' } } }; }
+    let data = null;
+    try { data = await r.json(); } catch (e) { data = { error: { message: 'The journals answered something unexpected.' } }; }
+    return { ok: r.ok, status: r.status, data };
+  }
   const errorOf = (res) => (res.data && res.data.error && res.data.error.message) || 'Something went wrong.';
 
   /** The sign-in address, coming back to this page. */
@@ -60,6 +71,6 @@
     box.className = ok ? 'app-say is-ok' : 'app-say is-error';
   }
 
-  window.journals = { el, link, date, words, whoami, api, errorOf, signInUrl, say };
+  window.journals = { el, link, date, words, whoami, api, sendFile, errorOf, signInUrl, say };
   document.addEventListener('DOMContentLoaded', header);
 })();

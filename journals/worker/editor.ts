@@ -12,14 +12,18 @@
 //   POST /api/editor/decide        {orcid, decision, cohort, note}   accepted: reviewer for 6 months
 //   GET  /api/editor/cohorts                                 the cohorts, newest first
 //   POST /api/editor/cohort        {id, name}                a cohort, named after a pioneer
-//   POST /api/editor/publish       {dossier, level, summary} the report, its number, frozen
+//   POST /api/editor/publish       {dossier, level, summary} the report, its number, frozen (a submitted paper's
+//                                                            author gets the journals' last email, submit.ts)
+//   GET  /api/editor/submissions                             the authors' submissions and where they are
 
 import { readJson } from "../../website/worker/account/guard.ts";
 import { json, problem } from "../../website/worker/account/http.ts";
 import { orcidId } from "../../website/worker/account/providers.ts";
 import type { Who } from "./auth.ts";
 import { DAY } from "./env.ts";
+import type { JournalsEnv } from "./env.ts";
 import { dossierRow } from "./review.ts";
+import { editorList, reportPublished } from "./submit.ts";
 import { agreement, score, type Dossier } from "./score.ts";
 import { clean, openLicence, words } from "./text.ts";
 
@@ -231,7 +235,7 @@ export const LEVELS: Record<number, string> = { 1: "Machine-checked", 2: "Code p
 export const sentence = (name: string, id: string, level: number) =>
   `The link between this paper and its code was ${level === 2 ? "peer reviewed" : "checked"} by ${name} (report ${id}).`;
 
-async function publish(w: Who, body: Record<string, unknown> | null, t: number, name: string) {
+async function publish(w: Who, body: Record<string, unknown> | null, t: number, name: string, env: JournalsEnv, origin: string) {
   const id = Number(body?.dossier);
   const g = Number.isInteger(id) ? await gather(w, id) : null;
   if (!g) return problem(404, "not_found", "No such dossier.", w.cookies);
@@ -287,10 +291,11 @@ async function publish(w: Who, body: Record<string, unknown> | null, t: number, 
     w.db.prepare("INSERT INTO reports (id, dossier_id, doi, level, score, body, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(reportId, id, d.paper.doi, level, reportScore, JSON.stringify(report), t),
     w.db.prepare("UPDATE dossiers SET status = 'published' WHERE id = ?").bind(id),
   ]);
+  await reportPublished(w.db, env, id, reportId, origin, name, t);
   return json({ ok: true, report: reportId }, 200, w.cookies);
 }
 
-export async function editor(w: Who, request: Request, path: string, t: number, name: string): Promise<Response> {
+export async function editor(w: Who, env: JournalsEnv, request: Request, path: string, t: number, name: string): Promise<Response> {
   if (!w.editor) return problem(403, "not_editor", "Only an editor may do this.", w.cookies);
   const get = request.method === "GET";
   const one = /^\/api\/editor\/dossier\/(\d+)$/.exec(path);
@@ -298,6 +303,7 @@ export async function editor(w: Who, request: Request, path: string, t: number, 
   if (path === "/api/editor/dossiers" && get) return list(w);
   if (path === "/api/editor/applications" && get) return applications(w);
   if (path === "/api/editor/cohorts" && get) return cohorts(w);
+  if (path === "/api/editor/submissions" && get) return editorList(w);
   if (request.method !== "POST") return problem(405, "method_not_allowed", "Use POST.", w.cookies);
   if (path === "/api/editor/dossier") return upload(w, request, t);
   const body = await readJson(request, 16384);
@@ -313,7 +319,7 @@ export async function editor(w: Who, request: Request, path: string, t: number, 
     case "/api/editor/cohort":
       return cohort(w, body, t);
     case "/api/editor/publish":
-      return publish(w, body, t, name);
+      return publish(w, body, t, name, env, new URL(request.url).origin);
   }
   return problem(404, "not_found", "No such route.", w.cookies);
 }

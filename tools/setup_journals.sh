@@ -10,6 +10,7 @@
 #      application may serve, once its list of redirect addresses has the journals' one, printed below);
 #      ORCID_ISSUER says sandbox or production;
 #      and MAC_TOKEN, the Mac's token to write back a report's Zenodo DOI (also in the keychain);
+#      and RESEND_API_KEY, for the emails to the authors who submit a paper (optional);
 #   6. the editors' ORCID iDs (EDITOR_ORCIDS). A secret takes effect at once, without a new deployment.
 #   The registry's Worker, its site and its nightly are never touched.
 #
@@ -79,6 +80,15 @@ else
   echo "oscr_journals: already bound in journals/wrangler.toml"
 fi
 wr d1 migrations apply oscr_journals --remote </dev/null | tail -n 2
+# The submitted files wait in Workers KV until the Mac takes them (free plan).
+if grep -q 'id = "SET-BY-tools/setup_journals.sh"' "$CONFIG"; then
+  kv() { wr kv namespace list </dev/null 2>/dev/null | python3 -c 'import json,sys; print(next((n["id"] for n in json.load(sys.stdin) if n.get("title") in ("oscr_journals_files", "oscr-journals-oscr_journals_files")), ""))'; }
+  kid=$(kv)
+  if [ -z "$kid" ]; then wr kv namespace create oscr_journals_files </dev/null >/dev/null; kid=$(kv); echo "oscr_journals_files: created"; fi
+  [ -n "$kid" ] || { echo "The files' store id could not be read: run the script again."; exit 1; }
+  sed -i '' "s/id = \"SET-BY-tools\/setup_journals.sh\"/id = \"$kid\"/" "$CONFIG" 2>/dev/null || sed -i "s/id = \"SET-BY-tools\/setup_journals.sh\"/id = \"$kid\"/" "$CONFIG"
+  echo "oscr_journals_files: its id is written in journals/wrangler.toml (commit it with the next change)"
+fi
 
 say "3/6 Online"
 url=$(wr deploy </dev/null 2>&1 | grep -o 'https://[^ ]*workers.dev' | head -n 1 || true)
@@ -113,6 +123,9 @@ ask_secret ORCID_CLIENT_SECRET
 printf 'ORCID_ISSUER (Enter = keep; "https://orcid.org" for real ORCID, "https://sandbox.orcid.org" for tests): '
 IFS= read -r issuer || issuer=""
 if [ -n "$issuer" ]; then printf '%s' "$issuer" | wr secret put ORCID_ISSUER >/dev/null; echo "  stored"; else echo "  kept"; fi
+
+echo "Emails to the authors who submit (optional): Resend's API key (resend.com, free plan). Enter keeps it unset."
+ask_secret RESEND_API_KEY
 
 say "6/6 The editors"
 printf 'EDITOR_ORCIDS, comma separated (Enter = keep): '

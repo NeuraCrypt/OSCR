@@ -12,6 +12,7 @@ import { editor } from "./editor.ts";
 import { now, type JournalsEnv } from "./env.ts";
 import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
 import { macDossier, macZenodo } from "./mac.ts";
+import { create as submitCreate, info as submitInfo, macClose, macFile, macList, mine as mySubmissions, upload as submitUpload } from "./submit.ts";
 import { badge, feed, report, reportByDoi, reports, stats, team } from "./public.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
 
@@ -66,6 +67,11 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (!ready(env)) return problem(503, "not_configured", "The journals are not set up yet.");
   if (path === "/api/mac/zenodo" && request.method === "POST") return macZenodo(request, env);
   if (path === "/api/mac/dossier" && request.method === "POST") return macDossier(request, env, t);
+  if (path === "/api/mac/submissions" && get) return macList(request, env);
+  const macSub = /^\/api\/mac\/submission\/(\d+)\/(file|close)$/.exec(path);
+  if (macSub && macSub[2] === "file" && get) return macFile(request, env, Number(macSub[1]), t);
+  if (macSub && macSub[2] === "close" && request.method === "POST") return macClose(request, env, Number(macSub[1]), t);
+  if (path === "/api/submit/info" && get) return submitInfo(env);
   if (get && path === "/api/reports") return reports(env.JOURNALS, url);
   if (get && path === "/api/team") return team(env.JOURNALS, t);
   if (get && path === "/api/stats") return stats(env.JOURNALS, t);
@@ -77,7 +83,11 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   // Everything below needs a signed-in person; a POST also the journals' own Origin and the CSRF token.
   const w = await signedIn(request, env, t, !get);
   if (w instanceof Response) return w;
-  if (path.startsWith("/api/editor/")) return editor(w, request, path, t, NAME);
+  if (path.startsWith("/api/editor/")) return editor(w, env, request, path, t, NAME);
+  if (path === "/api/submit" && request.method === "POST") return submitCreate(w, env, request, t);
+  const subFile = /^\/api\/submit\/(\d+)\/file$/.exec(path);
+  if (subFile && request.method === "POST") return submitUpload(w, env, request, Number(subFile[1]), t);
+  if (path === "/api/my/submissions" && get) return mySubmissions(w);
   if (path === "/api/my/reviews" && get) return myReviews(w);
   const rv = /^\/api\/review\/(\d+)(?:\/(open|answer|flag|finish))?$/.exec(path);
   if (rv) {

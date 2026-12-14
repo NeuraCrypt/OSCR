@@ -21,8 +21,23 @@ export interface JournalsEnv {
   EDITOR_ORCIDS?: string;
   /** The token the Mac sends to write back a report's Zenodo DOI (journals/worker/mac.ts). */
   MAC_TOKEN?: string;
+  /** The submitted files, until the Mac takes them (Workers KV, free plan; journals/worker/submit.ts). */
+  FILES?: KVStore;
+  /** Resend's API key (a secret) and the sender, e.g. "OSCR Journals <journals@openscicode.org>" (a var):
+   *  both set, the authors who submit get their three emails (journals/worker/mail.ts). */
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
+  /** Tests only: a stand-in for Resend's address. */
+  RESEND_API?: string;
   /** The built pages (journals/ui/dist). */
   ASSETS?: { fetch(request: Request): Promise<Response> };
+}
+
+/** The part of a Workers KV namespace the journals use. */
+export interface KVStore {
+  put(key: string, value: ArrayBuffer): Promise<void>;
+  get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
+  delete(key: string): Promise<void>;
 }
 
 export const now = () => Math.floor(Date.now() / 1000);

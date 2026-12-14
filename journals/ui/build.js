@@ -38,11 +38,11 @@ const header = R('eds-c-header', {
   logo: { link: '/index.html', src: '/oscr.png', alt: 'OSCR' }, snid: false, headerAccount: true, loggedIn: false,
   loginLink: { url: '/api/auth/orcid/start?return=/account.html', text: 'Sign in with ORCID', icon: '#eds-i-user-account-medium' },
   headerNavigation: { navigationText: 'Menu', iconMenu: '#eds-i-menu-medium',
-    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/standard.html', text: 'The standard' }, { url: '/team.html', text: 'Reviewers' }, { url: '/apply.html', text: 'Apply to review' }] } });
+    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/standard.html', text: 'The standard' }, { url: '/team.html', text: 'Reviewers' }, { url: '/submit.html', text: 'Submit a paper' }, { url: '/apply.html', text: 'Apply to review' }] } });
 const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: 'Footer', links: [] }, currentYear: new Date().getFullYear(),
   productGroups: [
     { title: NAME, items: [{ url: '/reports.html', text: 'All reports' }, { url: '/standard.html', text: 'The review standard' }, { url: '/example-report.html', text: 'An example report' }] },
-    { title: 'For authors', items: [{ url: '/account.html', text: 'Your papers and your answers' }, { url: '/index.html#authors', text: 'What the authors do' }] },
+    { title: 'For authors', items: [{ url: '/submit.html', text: 'Submit a paper and its code' }, { url: '/account.html', text: 'Your papers and your answers' }, { url: '/index.html#authors', text: 'What the authors do' }] },
     { title: 'For reviewers', items: [{ url: '/apply.html', text: 'Apply to review' }, { url: '/team.html', text: 'Reviewers and alumni' }, { url: '/review.html', text: 'Try a review on an example' }, { url: '/standard.html#honour', text: 'The honour code' }] },
     { title: 'OSCR', items: [{ url: 'https://openscicode.org/', text: 'Open Scientific Code Registry' }, { url: '/privacy.html', text: 'Privacy' }] }] })
     // Elements' footer writes its owner's copyright: the journals' own pages carry OSCR's (J-5).
@@ -68,7 +68,7 @@ const how = `<h2 class="section-title" id="how">How a review works</h2><ol class
 <li>At least two reviewers, each alone, read the findings and the authors' answers. They mark a finding when the machine is wrong. They answer the questions only a researcher can answer: does a difference change a result, is a step missing, is the statistical method right, can the analysis be redone. Each answer needs a written reason, and each review ends with an assessment signed with the reviewer's name.</li>
 <li>An editor reads the reviews side by side and signs the report. The report is published here, with its number, its score, the signed reviews and a badge for the code's README.</li></ol>`;
 const home = hero(NAME, 'Independent, signed peer review of the link between a paper and its code. The machine prepares the evidence in the open; human reviewers judge it and sign.', {
-  buttons: [{ linkUrl: '/reports.html', text: 'Read the reports', template: 'eds-c-buttonPlain' }, { linkUrl: '/apply.html', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
+  buttons: [{ linkUrl: '/reports.html', text: 'Read the reports', template: 'eds-c-buttonPlain' }, { linkUrl: '/submit.html', text: 'Submit a paper', variant: 'secondary', template: 'eds-c-buttonPlain' }, { linkUrl: '/apply.html', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
  + `<div class="u-container"><p id="home-stats" class="app-figures" hidden></p><h2 class="section-title">Latest code review reports</h2><ul id="home-reports" class="app-reports"></ul>
 <p id="home-none" class="app-meta" hidden>No report is published yet. The first reports come from a pilot on EEG and MEG papers whose authors agree to take part. <a href="/example-report.html">See what a report looks like</a>.</p>
 ${how}<p><a href="/review.html">Try the review page on an invented example</a>.</p></div>` + reportCard;
@@ -155,7 +155,7 @@ const example = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
 write('example-report.html', page('An example report (' + NAME + ')', example, { note: DEMO_NOTE, scripts: ['app.js'] }));
 
 // ---- The account: who you are, your application, your reviews, your papers, the editor's desk.
-write('account.html', page('Your account (' + NAME + ')', hero('Your account', 'Sign in with your ORCID iD. The journals never ask for your email address.')
+write('account.html', page('Your account (' + NAME + ')', hero('Your account', 'Sign in with your ORCID iD. The journals ask for an email address only to tell you about a paper you submit, if you want.')
  + `<div class="u-container">${say('account-say')}
 <div id="account-out" hidden><p id="account-unavailable" class="app-meta" hidden>The journals are not open yet: sign-in comes with the first pilot.</p>
 <p>Sign in with ORCID to apply to review, to answer the findings on your own paper, or to review.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/account.html', id: 'sign-in' }) + `</div>
@@ -163,6 +163,7 @@ write('account.html', page('Your account (' + NAME + ')', hero('Your account', '
 <h2 class="section-title">You</h2><p><strong id="account-name"></strong>, ORCID <a id="account-orcid" rel="noopener"></a></p><p id="account-role"></p>
 <p><a id="apply-link" href="/apply.html">Apply to review</a> <a id="editor-link" href="/editor.html" hidden>The editor's desk</a></p>
 <h2 class="section-title">Your reviews</h2><ul id="my-reviews" class="app-list"></ul><p id="my-reviews-none" class="app-meta">No dossier is assigned to you.</p>
+<section id="my-submissions-section" hidden><h2 class="section-title">Your submissions</h2><ul id="my-submissions" class="app-list"></ul><p><a href="/submit.html">Submit another paper</a></p></section>
 <section id="my-papers-section" hidden><h2 class="section-title">Your papers</h2><p>The machine has read these papers of yours. Before any reviewer, you can answer each finding.</p><ul id="my-papers" class="app-list"></ul></section>
 <p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js'] }));
 
@@ -177,7 +178,7 @@ const question = `<template id="question-template"><div class="eds-c-form__field
 const consent = (id, text) => R('eds-c-checkbox', { inputId: 'consent-' + id, name: id, value: 'yes', label: { text, cssClass: 'eds-c-checkbox__label', emptySuffix: true } });
 write('apply.html', page('Apply to review (' + NAME + ')', hero('Apply to review', 'Open to every researcher with an ORCID iD, with or without a sponsor. The application is long on purpose: the editors read every answer.')
  + `<div class="u-container">${say('apply-say')}
-<div id="apply-out" class="panel" hidden><p>Sign in with your ORCID iD to apply. The journals never ask for your email address.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/apply.html', id: 'apply-sign-in' }) + `</div>
+<div id="apply-out" class="panel" hidden><p>Sign in with your ORCID iD to apply. An application needs no email address.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/apply.html', id: 'apply-sign-in' }) + `</div>
 <form id="apply-form" class="app-form" novalidate hidden>
 <p>What happens: the editors read your application. If they accept it, you join a named cohort for 6 months, you do 3 supervised reviews, then you review on your own. After 6 months you become an alumnus or alumna. Your draft is kept in this browser until you send it.</p>
 <div id="apply-questions"></div>
@@ -189,6 +190,29 @@ write('apply.html', page('Apply to review (' + NAME + ')', hero('Apply to review
  + consent('public', 'Optional: list my name and ORCID iD on the reviewers\' page.')
  + `<div class="eds-l-cluster review-buttons">` + button('Send my application', { type: 'submit' }) + `</div></form></div>` + question + exercise,
   { scripts: ['app.js', 'apply.js'] }));
+
+// ---- Submitting a paper: the author signs in, describes the paper, sends the file (PDF or Word) and the code's address.
+write('submit.html', page('Submit a paper (' + NAME + ')', hero('Submit a paper and its code', 'Send your paper as a PDF or a Word file, with the address of its code. The machine compares what the paper says with what the code does; you answer its findings; two reviewers judge; the report is published here.')
+ + `<div class="u-container">${say('submit-say')}
+<div id="submit-out" class="panel" hidden><p>Sign in with your ORCID iD to submit a paper. The ORCID iD you use is the one that answers the findings as an author.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/submit.html', id: 'submit-sign-in' }) + `</div>
+<p id="submit-closed" class="app-meta" hidden>The journals do not take files yet.</p>
+<form id="submit-form" class="app-form" novalidate hidden>
+<p>What happens: within the hour, the journals' computer reads your file as text and your repository's code, and compares them. It never runs your code. You then get 14 days to answer each finding, for example with a fix in your own repository. Two reviewers judge, an editor signs, and the report is published with its number and a badge for your README.</p>
+<div class="eds-c-form__field"><label class="eds-c-label" for="sub-title">Title of the paper</label><input id="sub-title" class="eds-c-form__input" maxlength="400"></div>
+<div class="eds-c-form__field"><label class="eds-c-label" for="sub-file">The paper (PDF or Word .docx, at most 20 MB)</label><input id="sub-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></div>
+<div class="eds-c-form__field"><label class="eds-c-label" for="sub-repo">Address of the code's repository</label><p class="eds-c-hint">On GitHub, GitLab, Bitbucket or Codeberg, public, for example https://github.com/lab/analysis.</p><input id="sub-repo" class="eds-c-form__input" placeholder="https://github.com/owner/name"></div>
+<div class="eds-c-form__field"><label class="eds-c-label" for="sub-doi">DOI of the paper (optional)</label><p class="eds-c-hint">Leave it empty if the paper has no DOI yet.</p><input id="sub-doi" class="eds-c-form__input" placeholder="10.1234/abcd"></div>
+<fieldset class="eds-c-form__field"><legend class="eds-c-label">May the report quote sentences of your paper?</legend>`
+ + R('eds-c-radio', { inputId: 'sub-licence-cc-by', name: 'licence', value: 'cc-by', label: { text: 'Yes: the paper is under CC BY, or I agree to these sentences being shown under CC BY.', cssClass: 'eds-c-radio__label', emptySuffix: true } })
+ + R('eds-c-radio', { inputId: 'sub-licence-none', name: 'licence', value: 'none', label: { text: 'No: the report names each setting and the code\'s file and line, without quoting the paper.', cssClass: 'eds-c-radio__label', emptySuffix: true } })
+ + `</fieldset>
+<div class="eds-c-form__field" id="sub-email-field" hidden><label class="eds-c-label" for="sub-email">Your email address (optional)</label><p class="eds-c-hint">For three messages only: received, findings ready, report published. Never shown, deleted after the last message.</p><input id="sub-email" type="email" class="eds-c-form__input" autocomplete="email"></div>
+<h2 class="section-title">Your commitments</h2>`
+ + consent('author', 'I am an author of this paper, and the ORCID iD I signed in with is mine.')
+ + consent('public', 'I agree that the report, with the reviewers\' signed assessments and my answers, is published here when the editor signs it.')
+ + consent('honour', 'The paper and its code are mine to submit, and the repository is public.')
+ + `<div class="eds-l-cluster review-buttons">` + button('Submit the paper', { type: 'submit', id: 'submit-send' }) + `</div></form></div>`,
+  { scripts: ['app.js', 'submit.js'] }));
 
 // ---- The authors' page (author.html?id=N): the findings on their paper, and their answer to each.
 write('author.html', page('Your paper (' + NAME + ')', `<div class="u-container">${say('author-say')}
@@ -208,6 +232,9 @@ write('editor.html', page('The editor\'s desk (' + NAME + ')', `<div class="u-co
 <table class="findings"><thead><tr><th>N.</th><th>Paper</th><th>Status</th><th>Reviewers</th><th>Authors' answers</th><th>Report</th></tr></thead><tbody id="editor-dossiers"></tbody></table>
 <p id="editor-dossiers-none" class="app-meta" hidden>No dossier yet.</p>
 <section id="editor-dossier" class="app-dossier" hidden></section>
+<h2 class="section-title">Submissions from authors</h2><p>The Mac takes each file within the hour (<code>oscr journals intake</code>), reads it as text, compares it with the code, and sends the dossier above. The file then leaves Cloudflare.</p>
+<table class="findings"><thead><tr><th>N.</th><th>Paper</th><th>Submitted by</th><th>File</th><th>Status</th><th>Dossier</th></tr></thead><tbody id="editor-submissions"></tbody></table>
+<p id="editor-submissions-none" class="app-meta" hidden>No submission yet.</p>
 <h2 class="section-title">Applications</h2><div id="editor-applications"></div><p id="editor-applications-none" class="app-meta" hidden>No application yet.</p>
 <h2 class="section-title">Cohorts</h2><ul id="editor-cohorts" class="app-list"></ul><p id="editor-cohorts-none" class="app-meta" hidden>No cohort yet.</p>
 <form id="cohort-form" class="app-inline" novalidate>
@@ -219,11 +246,12 @@ write('editor.html', page('The editor\'s desk (' + NAME + ')', `<div class="u-co
 write('privacy.html', page('Privacy (' + NAME + ')', hero('Privacy', 'What ' + NAME + ' keeps about you, and why. This page is a draft until the journals open.')
  + `<div class="u-container app-text">
 <h2 class="section-title">If you only read</h2><p>Reading the reports needs no account. The journals set no cookie for a reader and keep nothing about you.</p>
-<h2 class="section-title">If you sign in</h2><p>You sign in with ORCID. The journals receive your ORCID iD and the name your ORCID record shows. They never ask for, read or keep your email address. A cookie keeps you signed in; the journals keep only a fingerprint (a SHA-256) of it, never the cookie itself.</p>
+<h2 class="section-title">If you sign in</h2><p>You sign in with ORCID. The journals receive your ORCID iD and the name your ORCID record shows. They never read your email address from ORCID. A cookie keeps you signed in; the journals keep only a fingerprint (a SHA-256) of it, never the cookie itself.</p>
 <h2 class="section-title">If you apply to review</h2><p>The journals keep your answers, your sponsor's ORCID iD if you give one, the date, and the editors' decision with their note. Only the editors read an application. If you ticked the box, your name, your ORCID iD and your cohort are shown on the reviewers' page.</p>
 <h2 class="section-title">If you review</h2><p>The journals keep each answer with its reason, the time you opened each question and the time you recorded it, your marks on the machine's findings, your assessment, your signature and your score. No other reviewer sees them before the editor decides. When the report is published, your assessment, your name, your ORCID iD and your score are published with it. Your first 3 reviews are training reviews: the editor reads them and writes you a note that only you read; they are never published.</p>
+<h2 class="section-title">If you submit a paper</h2><p>The journals keep the paper's title, its DOI if you give one, the address of its code, the licence you chose, your ORCID iD and the dates. Your file (PDF or Word) waits on Cloudflare until the journals' own computer takes it, within the hour; it is then deleted from Cloudflare. That computer reads it as text to compare it with your code, keeps the sentences that the review needs, and deletes the file. The text is never published, except the sentences a report quotes, and only if you chose an open licence (CC BY). If you give an email address, it is used for three messages only: the submission received, the findings ready for your answers, and the report published (or the submission closed, with the reason). It is never shown, never given to anyone, and deleted after the last message. The messages are sent through Resend (resend.com).</p>
 <h2 class="section-title">If you are an author of a reviewed paper</h2><p>The journals know you are an author from the ORCID iDs listed on the paper. Your answers to the findings are kept, read by the reviewers and the editor, and published with the report, with your name.</p>
-<h2 class="section-title">What leaves</h2><p>Nothing is sold. The journals run on Cloudflare (their servers and their database). A peer-reviewed report is also archived at Zenodo (CERN), with a DOI: the archive holds the published report, so the reviewers' names and ORCID iDs are in it. A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
+<h2 class="section-title">What leaves</h2><p>Nothing is sold. The journals run on Cloudflare (their servers and their database). The emails to authors who submit go through Resend. A peer-reviewed report is also archived at Zenodo (CERN), with a DOI: the archive holds the published report, so the reviewers' names and ORCID iDs are in it. A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
 </div>`, { scripts: ['app.js'] }));
 
 write('404.html', page('Page not found (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Page not found</h1><p>This page does not exist. <a href="/index.html">Go to the home page</a> or <a href="/reports.html">read the reports</a>.</p></div>`, { scripts: ['app.js'] }));
@@ -289,6 +317,6 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
 <p>Write why you answer each question. Your words are part of your signed review.</p><p id="side-keep">Your answers stay in this browser until you download your review.</p></div></aside></div></div>` + templates;
 const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="/review.js"></script>';
 write('review.html', page('Structured review (' + NAME + ')', review, { scripts: ['app.js'], tail: embedded }));
-for (const js of ['app.js', 'review.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+for (const js of ['app.js', 'review.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
 
 console.log('built ' + OUT);

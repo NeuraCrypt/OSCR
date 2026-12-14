@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { OFFERED_EMAIL } from "../../../website/tests/account/mock.ts";
 import { agreement, score, type Dossier } from "../score.ts";
-import { IDS, ORIGIN, rows, everyText, world, type Browser, type World } from "./support.ts";
+import { IDS, ORIGIN, RESEND, rows, everyText, world, type Browser, type World } from "./support.ts";
 
 const DEMO = JSON.parse(readFileSync(new URL("../../ui/demo-dossier.json", import.meta.url), "utf8")) as Dossier & { demo?: boolean };
 const many = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
@@ -340,4 +340,87 @@ test("an editor reviews without a term or training; the Mac uploads dossiers wit
   assert.equal((await call(`Bearer ${token}`, { dossier: d })).status, 409, "once while open");
   const list = (await editor.get("/api/editor/dossiers")).dossiers as { id: number; doi: string }[];
   assert.ok(list.some((x) => x.id === macId && x.doi === "10.1234/from.the.mac"));
+});
+
+
+test("an author submits a PDF and its code; the Mac takes the file, sends the dossier; three emails, then none kept", async () => {
+  w.env.RESEND_API_KEY = "re_test";
+  w.env.MAIL_FROM = "OSCR Journals <journals@openscicode.test>";
+  w.env.RESEND_API = RESEND;
+  w.env.MAC_TOKEN = "m".repeat(48);
+  const mac = (path: string, init: { method?: string; body?: unknown } = {}) => w.browser().fetch(path, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${"m".repeat(48)}`, "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  assert.deepEqual(await w.browser().get("/api/submit/info"), { files: true, mail: true, max_mb: 20 });
+  const form = { title: "A paper about ripples", doi: "", repo: "https://github.com/lab/ripples", licence: "cc-by", email: "author@lab.test",
+    consents: { author: true, public: true, honour: true } };
+  assert.equal((await author.post("/api/submit", { ...form, repo: "https://example.com/x/y" })).status, 400, "a forge the registry reads");
+  assert.equal((await author.post("/api/submit", { ...form, consents: { author: true } })).status, 400);
+  assert.equal((await w.browser().post("/api/submit", form, { csrf: null })).status, 401);
+  const created = await author.post("/api/submit", form);
+  const body = await created.json();
+  assert.equal(created.status, 200, JSON.stringify(body));
+  const id = body.id;
+
+  const pdf = new Uint8Array(4096);
+  pdf.set([...("%PDF-1.7")].map((c) => c.charCodeAt(0)));
+  assert.equal((await author.upload(`/api/submit/${id}/file`, pdf, "text/plain")).status, 415);
+  assert.equal((await author.upload(`/api/submit/${id}/file`, new Uint8Array(4096), "application/pdf")).status, 400, "not a PDF inside");
+  assert.equal((await r1.upload(`/api/submit/${id}/file`, pdf, "application/pdf")).status, 404, "another person's submission");
+  assert.equal((await author.upload(`/api/submit/${id}/file`, pdf, "application/pdf")).status, 200);
+  assert.equal((await author.upload(`/api/submit/${id}/file`, pdf, "application/pdf")).status, 409, "once");
+  assert.equal(w.kv.map.size, 1);
+  assert.equal(w.mail.length, 1);
+  assert.match(w.mail[0].subject, /received/);
+  assert.deepEqual(w.mail[0].to, ["author@lab.test"]);
+
+  assert.equal((await w.browser().fetch("/api/mac/submissions")).status, 401);
+  const waiting = await (await mac("/api/mac/submissions")).json();
+  assert.equal(waiting.submissions.length, 1);
+  assert.equal(waiting.submissions[0].orcid, IDS.author);
+  assert.ok(!JSON.stringify(waiting).includes("@"), "the Mac never gets the address");
+  const file = await mac(`/api/mac/submission/${id}/file`);
+  assert.equal(file.status, 200);
+  assert.equal((await file.arrayBuffer()).byteLength, 4096);
+
+  const d = paperDossier();
+  d.paper.doi = `OSCR-SUB-${id}`;
+  d.paper.authors_orcid = [IDS.r1];
+  assert.equal((await mac("/api/mac/dossier", { method: "POST", body: { dossier: d, submission: id } })).status, 400, "the submitter is an author");
+  d.paper.authors_orcid = [IDS.author];
+  const kept = await mac("/api/mac/dossier", { method: "POST", body: { dossier: d, submission: id } });
+  assert.equal(kept.status, 200);
+  const dossier = (await kept.json()).id;
+  assert.equal(w.kv.map.size, 0, "the file left Cloudflare");
+  assert.equal(w.mail.length, 2);
+  assert.ok(w.mail[1].text.includes(`/author.html?id=${dossier}`));
+  assert.equal((await author.get("/api/my/submissions")).submissions[0].status, "dossier");
+  assert.equal((await author.get(`/api/author/${dossier}`)).dossier?.paper?.doi ?? `OSCR-SUB-${id}`, `OSCR-SUB-${id}`);
+
+  await editor.post("/api/editor/status", { dossier, status: "review" });
+  await editor.post("/api/editor/status", { dossier, status: "decided" });
+  const reportId = (await (await editor.post("/api/editor/publish", { dossier, level: 1, summary: many(40) })).json()).report;
+  assert.equal(w.mail.length, 3);
+  assert.ok(w.mail[2].text.includes(reportId));
+  assert.ok(!everyText(w.db).includes("author@lab.test"), "the address is gone after the last message");
+  assert.equal((await editor.get("/api/editor/submissions")).submissions.length, 1);
+});
+
+test("without Resend the journals take no address; the Mac closes a submission it cannot read", async () => {
+  w.env.MAC_TOKEN = "m".repeat(48);
+  assert.equal((await w.browser().get("/api/submit/info")).mail, false);
+  const id = (await (await author.post("/api/submit", { title: "Another paper", doi: "10.1234/abc", repo: "https://gitlab.com/lab/code", licence: "none", email: "a@b.test", consents: { author: true, public: true, honour: true } })).json()).id;
+  const docx = new Uint8Array(4096);
+  docx.set([0x50, 0x4b, 3, 4]);
+  assert.equal((await author.upload(`/api/submit/${id}/file`, docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")).status, 200);
+  assert.ok(!everyText(w.db).includes("a@b.test"));
+  const res = await w.browser().fetch(`/api/mac/submission/${id}/close`, { method: "POST", headers: { Authorization: `Bearer ${"m".repeat(48)}`, "Content-Type": "application/json" }, body: JSON.stringify({ note: "The repository could not be reached: is it public?" }) });
+  assert.equal(res.status, 200);
+  const mine = (await author.get("/api/my/submissions")).submissions[0];
+  assert.equal(mine.status, "closed");
+  assert.match(mine.note, /public/);
+  assert.equal(w.kv.map.size, 0);
+  assert.equal(w.mail.length, 0);
 });

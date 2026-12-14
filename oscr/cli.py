@@ -375,8 +375,10 @@ def main(argv: list[str] | None = None) -> int:
     ze.add_argument("--dry-run", action="store_true", help="deposit: show the record without sending anything")
 
     jo = sp.add_parser("journals", help="OSCR Journals: deposit = a Zenodo DOI for each level-2 report (sandbox by "
-                                        "default); upload = send review dossiers to the journals")
-    jo.add_argument("action", choices=["deposit", "upload"])
+                                        "default); upload = send review dossiers to the journals; intake = the "
+                                        "papers authors submitted, read and turned into dossiers")
+    jo.add_argument("action", choices=["deposit", "upload", "intake"])
+    jo.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"))
     jo.add_argument("files", nargs="*", help="upload: the dossier files (`oscr findings dossier --out`)")
     jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
     jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
@@ -791,6 +793,9 @@ def main(argv: list[str] | None = None) -> int:
                                      window_days=a.window))
         elif a.command == "zenodo":
             _zenodo(con, a)
+        elif a.command == "journals" and a.action == "intake":
+            from . import journalsintake
+            print(json.dumps(journalsintake.intake(a.url, a.findings_db)))
         elif a.command == "journals" and a.action == "upload":
             from . import journalsdoi
             if not a.files:

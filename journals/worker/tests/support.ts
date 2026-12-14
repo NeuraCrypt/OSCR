@@ -73,16 +73,39 @@ export const SESSION_KEY = "journals-test-server-key-0123456789-abcdefghijklmnop
 /** Valid ORCID iDs (check digits right), for the editor, an author and three reviewers. */
 export const IDS = { editor: "0000-0002-1825-0097", author: "0000-0001-5109-3700", r1: "0000-0002-1694-233X", r2: "0000-0001-5000-0007", r3: "0000-0003-1415-9269" };
 
-export interface World { db: FakeD1; mock: MockProviders; env: JournalsEnv; browser: (orcid?: string) => Browser; restore: () => void }
+/** Workers KV as a Map (the part the journals use). */
+export function fakeKV() {
+  const map = new Map<string, ArrayBuffer>();
+  return {
+    map,
+    async put(key: string, value: ArrayBuffer) { map.set(key, value.slice(0)); },
+    async get(key: string, _type: "arrayBuffer") { return map.get(key) ?? null; },
+    async delete(key: string) { map.delete(key); },
+  };
+}
+
+export const RESEND = "https://resend.test/emails";
+export interface Mail { to: string[]; subject: string; text: string; from: string }
+
+export interface World { db: FakeD1; mock: MockProviders; env: JournalsEnv; kv: ReturnType<typeof fakeKV>; mail: Mail[]; browser: (orcid?: string) => Browser; restore: () => void }
 
 export function world(): World {
   const db = fakeD1();
   const mock = new MockProviders();
-  const env: JournalsEnv = { JOURNALS: db, SESSION_KEY, EDITOR_ORCIDS: IDS.editor, ...mock.env() };
+  const kv = fakeKV();
+  const env: JournalsEnv = { JOURNALS: db, SESSION_KEY, EDITOR_ORCIDS: IDS.editor, FILES: kv, ...mock.env() };
+  const mail: Mail[] = [];
   const real = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => mock.handle(new Request(input, init))) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    if (req.url === RESEND) {
+      mail.push(await req.json());
+      return new Response(JSON.stringify({ id: "m" }), { status: 200 });
+    }
+    return mock.handle(req);
+  }) as typeof fetch;
   forgetKeys();
-  return { db, mock, env, browser: (orcid?: string) => new Browser(env, mock, orcid), restore: () => { globalThis.fetch = real; forgetKeys(); } };
+  return { db, mock, env, kv, mail, browser: (orcid?: string) => new Browser(env, mock, orcid), restore: () => { globalThis.fetch = real; forgetKeys(); } };
 }
 
 export class Browser {
@@ -96,7 +119,7 @@ export class Browser {
     this.orcid = orcid;
   }
 
-  async fetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
+  async fetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array } = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (this.jar.size) headers.set("Cookie", [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "));
     const res = await worker.fetch(new Request(new URL(path, ORIGIN), { method: init.method ?? "GET", headers, body: init.body }), this.env);
@@ -121,6 +144,12 @@ export class Browser {
     const csrf = opts.csrf === undefined ? (await this.get("/api/me")).csrf : opts.csrf;
     if (csrf) headers["X-CSRF-Token"] = csrf;
     return this.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+  }
+
+  /** A file sent as the request's whole body, as the submission page does. */
+  async upload(path: string, bytes: Uint8Array, type: string): Promise<Response> {
+    const csrf = (await this.get("/api/me")).csrf;
+    return this.fetch(path, { method: "POST", headers: { "Content-Type": type, Origin: ORIGIN, "X-CSRF-Token": csrf, "Content-Length": String(bytes.byteLength) }, body: bytes });
   }
 
   /** A whole ORCID sign-in, as this browser's person. */

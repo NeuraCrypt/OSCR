@@ -44,7 +44,7 @@
     $('report-id').textContent = 'Code review report ' + r.id;
     $('report-title').textContent = r.paper.title || r.paper.doi;
     const doi = $('report-doi');
-    doi.textContent = 'doi:' + r.paper.doi; doi.href = 'https://doi.org/' + encodeURI(r.paper.doi);
+    if (/^10\./.test(r.paper.doi)) { doi.textContent = 'doi:' + r.paper.doi; doi.href = 'https://doi.org/' + encodeURI(r.paper.doi); } else { doi.textContent = 'Submitted to ' + r.name + ' as ' + r.paper.doi; doi.removeAttribute('href'); }
     $('report-level').textContent = 'Level ' + r.level + ', ' + r.level_name.toLowerCase() + '.';
     $('report-score').textContent = r.score != null ? String(r.score) : 'none';
     $('report-score-text').textContent = r.level === 2
