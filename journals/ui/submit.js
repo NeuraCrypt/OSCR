@@ -40,10 +40,10 @@
       consents: { author: $('consent-author').checked, public: $('consent-public').checked, honour: $('consent-honour').checked },
     };
     $('submit-send').disabled = true;
-    J.say(box, 'Sending the description…', true);
+    J.say(box, 'Sending the description...', true);
     const made = await J.api('/api/submit', body);
     if (!made.ok) { J.say(box, J.errorOf(made), false); $('submit-send').disabled = false; return; }
-    J.say(box, 'Sending the file…', true);
+    J.say(box, 'Sending the file...', true);
     const sent = await J.sendFile('/api/submit/' + made.data.id + '/file', f, TYPES[type]);
     if (!sent.ok) {
       J.say(box, J.errorOf(sent) + ' Your submission is on your account page; submit again with the file.', false);
