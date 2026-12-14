@@ -4,7 +4,9 @@
 //   GET  /api/editor/dossiers                                every dossier, its assignments and reviews
 //   GET  /api/editor/dossier/<id>                            everything: authors' replies, every answer, flags
 //   POST /api/editor/status        {dossier, status}         authors -> review -> decided
-//   POST /api/editor/assign        {dossier, orcid}          a reviewer to a dossier (21 days)
+//   POST /api/editor/assign        {dossier, orcid, training} a reviewer to a dossier (21 days); a real review only
+//                                                            after TRAINING_REVIEWS finished training reviews
+//   POST /api/editor/feedback      {dossier, orcid, text}    the editor's note on a training review
 //   GET  /api/editor/applications                            the applications, pending first
 //   POST /api/editor/decide        {orcid, decision, cohort, note}   accepted: reviewer for 6 months
 //   GET  /api/editor/cohorts                                 the cohorts, newest first
@@ -23,6 +25,8 @@ import { clean, openLicence, words } from "./text.ts";
 export const AUTHORS_DAYS = 14;
 export const REVIEW_DAYS = 21;
 export const TERM_DAYS = 182;
+/** Supervised training reviews a new reviewer finishes before a real one (plan part 6). */
+export const TRAINING_REVIEWS = 3;
 export const MAX_DOSSIER = 600_000;
 const NEXT: Record<string, string> = { authors: "review", review: "decided" };
 
@@ -58,8 +62,9 @@ async function list(w: Who) {
   const rows = await w.db
     .prepare(
       "SELECT d.id, d.doi, d.status, d.authors_due, d.created_at, json_extract(d.body, '$.paper.title') AS title, " +
-        "(SELECT COUNT(*) FROM assignments a WHERE a.dossier_id = d.id) AS reviewers, " +
-        "(SELECT COUNT(*) FROM reviews r WHERE r.dossier_id = d.id) AS finished, " +
+        "(SELECT COUNT(*) FROM assignments a WHERE a.dossier_id = d.id AND a.training = 0) AS reviewers, " +
+        "(SELECT COUNT(*) FROM reviews r JOIN assignments a ON a.dossier_id = r.dossier_id AND a.person_id = r.person_id WHERE r.dossier_id = d.id AND a.training = 0) AS finished, " +
+        "(SELECT COUNT(*) FROM assignments a WHERE a.dossier_id = d.id AND a.training = 1) AS training, " +
         "(SELECT COUNT(*) FROM author_replies x WHERE x.dossier_id = d.id) AS author_replies, " +
         "(SELECT id FROM reports p WHERE p.dossier_id = d.id) AS report FROM dossiers d ORDER BY d.created_at DESC LIMIT 200",
     )
@@ -73,7 +78,7 @@ export async function gather(w: Who, id: number) {
   if (!row) return null;
   const dossier = JSON.parse(row.body) as Dossier;
   const [assign, answers, flags, reviews, replies] = await w.db.batch([
-    w.db.prepare("SELECT a.person_id, p.orcid, p.display_name, a.assigned_at, a.due_at FROM assignments a JOIN people p ON p.id = a.person_id WHERE a.dossier_id = ?").bind(id),
+    w.db.prepare("SELECT a.person_id, p.orcid, p.display_name, a.assigned_at, a.due_at, a.training, a.feedback FROM assignments a JOIN people p ON p.id = a.person_id WHERE a.dossier_id = ?").bind(id),
     w.db.prepare("SELECT person_id, card, answer, justification, opened_at, recorded_at FROM answers WHERE dossier_id = ?").bind(id),
     w.db.prepare("SELECT person_id, fact, why FROM flags WHERE dossier_id = ?").bind(id),
     w.db.prepare("SELECT person_id, assessment, missed, signed_name, score, coverage, finished_at FROM reviews WHERE dossier_id = ?").bind(id),
@@ -86,14 +91,17 @@ export async function gather(w: Who, id: number) {
     m[a.card] = a.answer;
     byPerson.set(a.person_id, m);
   }
-  const people = (assign.results as { person_id: string; orcid: string; display_name: string; assigned_at: number; due_at: number }[]).map((p) => ({
+  type P = { person_id: string; orcid: string; display_name: string; assigned_at: number; due_at: number; training: number; feedback: string };
+  const people = (assign.results as P[]).map((p) => ({
     ...p,
+    training: p.training === 1,
     answers: (answers.results as A[]).filter((a) => a.person_id === p.person_id).map(({ person_id: _, ...a }) => a),
     flags: (flags.results as { person_id: string; fact: string; why: string }[]).filter((f) => f.person_id === p.person_id).map(({ person_id: _, ...f }) => f),
     review: (reviews.results as { person_id: string }[]).find((r) => r.person_id === p.person_id) ?? null,
     score: score(dossier, byPerson.get(p.person_id) ?? {}),
   }));
-  const finished = people.filter((p) => p.review);
+  // A training review never counts: not in the agreement, not in a report.
+  const finished = people.filter((p) => p.review && !p.training);
   return {
     row,
     dossier,
@@ -122,15 +130,48 @@ async function assign(w: Who, body: Record<string, unknown> | null, t: number) {
   const id = Number(body?.dossier);
   const row = Number.isInteger(id) ? await dossierRow(w, id) : null;
   if (!row) return problem(404, "not_found", "No such dossier.", w.cookies);
-  if (row.status === "decided" || row.status === "published") return problem(409, "closed", "This dossier is decided.", w.cookies);
+  const training = body?.training === true;
+  if (!training && (row.status === "decided" || row.status === "published")) return problem(409, "closed", "This dossier is decided.", w.cookies);
   const orcid = orcidId(body?.orcid);
   const p = orcid ? await w.db.prepare("SELECT id, role, term_ends FROM people WHERE orcid = ?").bind(orcid).first<{ id: string; role: string; term_ends: number | null }>() : null;
   if (!p) return problem(404, "unknown_person", "This ORCID iD has never signed in to the journals.", w.cookies);
   if (p.role !== "reviewer" || (p.term_ends ?? 0) < t) return problem(409, "not_reviewer", "This person is not a reviewer in term.", w.cookies);
   const d = JSON.parse(row.body) as Dossier;
   if ((d.paper.authors_orcid ?? []).includes(orcid)) return problem(409, "author", "An author never reviews their own paper.", w.cookies);
-  await w.db.prepare("INSERT OR IGNORE INTO assignments (dossier_id, person_id, assigned_at, due_at) VALUES (?, ?, ?, ?)").bind(id, p.id, t, t + REVIEW_DAYS * DAY).run();
-  return json({ ok: true, due_at: t + REVIEW_DAYS * DAY }, 200, w.cookies);
+  if (!training) {
+    const done = await trainingDone(w, p.id);
+    if (done < TRAINING_REVIEWS) return problem(409, "training", `This reviewer has finished ${done} of the ${TRAINING_REVIEWS} training reviews: assign a training review first.`, w.cookies);
+  }
+  const r = await w.db
+    .prepare("INSERT OR IGNORE INTO assignments (dossier_id, person_id, assigned_at, due_at, training) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, p.id, t, t + REVIEW_DAYS * DAY, training ? 1 : 0)
+    .run();
+  if (!r.meta.changes) return problem(409, "assigned", "This reviewer is already assigned to this dossier.", w.cookies);
+  return json({ ok: true, due_at: t + REVIEW_DAYS * DAY, training }, 200, w.cookies);
+}
+
+/** How many training reviews a person has finished. */
+export async function trainingDone(w: Pick<Who, "db">, personId: string): Promise<number> {
+  const n = await w.db
+    .prepare("SELECT COUNT(*) AS n FROM reviews r JOIN assignments a ON a.dossier_id = r.dossier_id AND a.person_id = r.person_id WHERE r.person_id = ? AND a.training = 1")
+    .bind(personId)
+    .first<{ n: number }>();
+  return n?.n ?? 0;
+}
+
+async function feedback(w: Who, body: Record<string, unknown> | null, t: number) {
+  const id = Number(body?.dossier);
+  const orcid = orcidId(body?.orcid);
+  const p = orcid ? await w.db.prepare("SELECT id FROM people WHERE orcid = ?").bind(orcid).first<{ id: string }>() : null;
+  const text = clean(body?.text, 4000);
+  if (!p || !Number.isInteger(id)) return problem(404, "not_found", "No such training review.", w.cookies);
+  if (words(text) < 5) return problem(400, "feedback", "Write the reviewer a note of at least 5 words.", w.cookies);
+  const r = await w.db
+    .prepare("UPDATE assignments SET feedback = ?, feedback_at = ? WHERE dossier_id = ? AND person_id = ? AND training = 1")
+    .bind(text, t, id, p.id)
+    .run();
+  if (!r.meta.changes) return problem(404, "not_found", "No such training review.", w.cookies);
+  return json({ ok: true }, 200, w.cookies);
 }
 
 async function applications(w: Who) {
@@ -189,7 +230,7 @@ async function publish(w: Who, body: Record<string, unknown> | null, t: number, 
   if (g.row.status !== "decided") return problem(409, "not_decided", "Publish a dossier once it is decided.", w.cookies);
   const level = Number(body?.level);
   if (level !== 1 && level !== 2) return problem(400, "bad_level", "Level 1 (machine-checked) or 2 (code peer reviewed).", w.cookies);
-  const finished = g.reviewers.filter((r) => r.review);
+  const finished = g.reviewers.filter((r) => r.review && !r.training);
   if (level === 2 && finished.length < 2) return problem(409, "reviews", "Level 2 needs two finished reviews.", w.cookies);
   const summary = clean(body?.summary, 3000);
   if (words(summary) < 30) return problem(400, "summary", "The editor's summary needs at least 30 words.", w.cookies);
@@ -257,6 +298,8 @@ export async function editor(w: Who, request: Request, path: string, t: number, 
       return status(w, body);
     case "/api/editor/assign":
       return assign(w, body, t);
+    case "/api/editor/feedback":
+      return feedback(w, body, t);
     case "/api/editor/decide":
       return decide(w, body, t);
     case "/api/editor/cohort":

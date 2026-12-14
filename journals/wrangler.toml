@@ -15,12 +15,12 @@ binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 # The API and the badges run the Worker's code; every page is a static asset, free and unlimited.
-run_worker_first = ["/api/*", "/badge/*"]
+run_worker_first = ["/api/*", "/badge/*", "/feed.xml"]
 
 [[d1_databases]]
 binding = "JOURNALS"
 database_name = "oscr_journals"
-database_id = "SET-BY-tools/setup_journals.sh"
+database_id = "842f328d-c610-49ad-9f8c-6a8c14de3774"
 migrations_dir = "../migrations/d1-journals"
 
 # Secrets (never here): SESSION_KEY, ORCID_CLIENT_ID, ORCID_CLIENT_SECRET, EDITOR_ORCIDS, and

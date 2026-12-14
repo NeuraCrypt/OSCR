@@ -62,12 +62,21 @@
     };
     if (NEXT[v.status]) root.append(button(NEXT[v.status][1], () => act('/api/editor/status', { dossier: id, status: NEXT[v.status][0] })));
 
-    // Assign a reviewer by ORCID iD (a reviewer in term, never an author of the paper).
-    if (v.status === 'authors' || v.status === 'review') {
+    // Assign a reviewer by ORCID iD (a reviewer in term, never an author of the paper). A training review
+    // (one of the 3 supervised ones a new reviewer does first) may be on any dossier, even a published one.
+    {
       const who = input('app-orcid');
       who.placeholder = '0000-0000-0000-0000';
+      const training = J.el('input');
+      training.type = 'checkbox';
+      training.id = 'assign-training';
+      const tl = J.el('label', 'app-check', ' A training review (never counted, never published)');
+      tl.prepend(training);
+      const open = v.status === 'authors' || v.status === 'review';
+      if (!open) { training.checked = true; training.disabled = true; }
       const box = J.el('div', 'app-inline');
-      box.append(field('Assign a reviewer (ORCID iD)', who), button('Assign', () => act('/api/editor/assign', { dossier: id, orcid: who.value.trim() }, (x) => 'Assigned, due on ' + J.date(x.due_at) + '.'), 'secondary'));
+      box.append(field('Assign a reviewer (ORCID iD)', who), tl,
+        button('Assign', () => act('/api/editor/assign', { dossier: id, orcid: who.value.trim(), training: training.checked }, (x) => (x.training ? 'Training review assigned' : 'Assigned') + ', due on ' + J.date(x.due_at) + '.'), 'secondary'));
       root.append(box);
     }
 
@@ -88,7 +97,7 @@
     if (!v.reviewers.length) root.append(J.el('p', 'app-meta', 'No reviewer assigned yet.'));
     for (const r of v.reviewers) {
       const s = J.el('section', 'app-review');
-      s.append(J.el('h4', '', (r.display_name || r.orcid) + ', ORCID ' + r.orcid));
+      s.append(J.el('h4', '', (r.display_name || r.orcid) + ', ORCID ' + r.orcid + (r.training ? ' (training review)' : '')));
       s.append(J.el('p', 'app-meta', 'Assigned on ' + J.date(r.assigned_at) + ', due on ' + J.date(r.due_at) + '. ' + r.answers.length + ' of ' + d.cards.length + ' questions answered.'
         + (r.score && r.score.score != null ? ' Score from the answers: ' + r.score.score + ' / 100.' : '')));
       const table = J.el('table', 'findings');
@@ -112,6 +121,13 @@
         s.append(J.el('p', '', 'Assessment, signed ' + r.review.signed_name + ' on ' + J.date(r.review.finished_at) + ': ' + r.review.assessment));
         if (r.review.missed) s.append(J.el('p', '', 'Problems the machine missed: ' + r.review.missed));
       } else s.append(J.el('p', 'app-meta', 'Not finished.'));
+      if (r.training) {
+        // The editor's note to the trainee: shown to them only.
+        const note = J.el('textarea', 'eds-c-form__input');
+        note.rows = 3; note.value = r.feedback || '';
+        s.append(field('Your note to this reviewer (only they read it)', note),
+          button('Send the note', () => act('/api/editor/feedback', { dossier: id, orcid: r.orcid, text: note.value }, () => 'Note sent.'), 'secondary'));
+      }
       root.append(s);
     }
 

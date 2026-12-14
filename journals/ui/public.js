@@ -78,10 +78,50 @@
     }
     $('report-reviews-section').hidden = !r.reviews.length;
     $('report-sentence').textContent = r.sentence;
+    if (r.zenodo_doi) {
+      const z = $('report-zenodo');
+      z.hidden = false;
+      const l = z.querySelector('a');
+      l.href = 'https://doi.org/' + encodeURI(r.zenodo_doi); l.textContent = 'doi:' + r.zenodo_doi;
+    }
     const img = $('report-badge');
     img.src = '/badge/' + r.id + '.svg'; img.alt = r.name + ' badge, report ' + r.id;
     $('report-badge-code').textContent = '[![' + r.name + '](' + location.origin + '/badge/' + r.id + '.svg)](' + location.origin + '/report.html?id=' + r.id + ')';
     $('report-in').hidden = false;
+  }
+
+  // The certificate: one page to print or save as PDF, every word from the frozen report.
+  async function certificate(id) {
+    const res = await J.api('/api/reports/' + encodeURIComponent(id));
+    if (!res.ok) { J.say($('cert-say'), J.errorOf(res), false); return; }
+    const r = res.data;
+    document.title = 'Certificate ' + r.id + ' (' + r.name + ')';
+    $('cert-level').textContent = r.level === 2 ? 'Certificate of code peer review' : 'Certificate of machine check';
+    $('cert-title').textContent = r.paper.title || r.paper.doi;
+    $('cert-doi').textContent = 'doi:' + r.paper.doi + (r.paper.journal ? ', ' + r.paper.journal : '');
+    $('cert-what').textContent = r.level === 2
+      ? 'The link between this paper and its code was peer reviewed by ' + r.reviews.length + ' independent reviewers and signed by an editor.'
+      : 'The link between this paper and its code was checked by the machine and signed by an editor.';
+    $('cert-score').textContent = r.score != null ? 'Score ' + r.score + ' / 100' + (r.agreement != null ? ', reviewers\' agreement ' + r.agreement + ' %' : '') + '.' : '';
+    $('cert-people').textContent = (r.reviews.length ? 'Reviewers: ' + r.reviews.map((v) => v.name + ' (ORCID ' + v.orcid + ')').join(', ') + '. ' : '')
+      + 'Editor: ' + r.editor.name + ' (ORCID ' + r.editor.orcid + ').';
+    $('cert-id').textContent = 'Report ' + r.id + ', published on ' + J.date(r.published_at) + (r.zenodo_doi ? ', doi:' + r.zenodo_doi : '') + '.';
+    const check = location.origin + '/report.html?id=' + r.id;
+    const a = $('cert-check');
+    a.href = check; a.textContent = check;
+    $('cert-in').hidden = false;
+  }
+
+  // The public figures, counted by the journals from their own rows.
+  async function figures() {
+    const res = await J.api('/api/stats');
+    if (!res.ok) return;
+    const f = res.data, box = $('home-stats');
+    const parts = [f.reports + ' report' + (f.reports === 1 ? '' : 's') + ' published (' + f.level2 + ' peer reviewed, ' + f.level1 + ' machine-checked)',
+      f.reviews + ' signed review' + (f.reviews === 1 ? '' : 's'), f.reviewers + ' reviewer' + (f.reviewers === 1 ? '' : 's') + ' in ' + f.cohorts + ' cohort' + (f.cohorts === 1 ? '' : 's')];
+    if (f.mean_agreement != null) parts.push('reviewers agree on ' + f.mean_agreement + ' % of questions on average');
+    box.textContent = parts.join('. ') + '.';
+    box.hidden = false;
   }
 
   async function team() {
@@ -108,8 +148,11 @@
   }
 
   const page = document.body.dataset.page;
-  if (page === 'home') latest('home-reports', 'home-none');
+  if (page === 'home') { latest('home-reports', 'home-none'); figures(); }
   if (page === 'reports') latest('all-reports', 'all-none', Number(new URLSearchParams(location.search).get('page')) || 1);
   if (page === 'report') report(new URLSearchParams(location.search).get('id') || '');
   if (page === 'team') team();
+  if (page === 'certificate') certificate(new URLSearchParams(location.search).get('id') || '');
+  const cert = $('report-certificate');
+  if (page === 'report' && cert) cert.href = '/certificate.html?id=' + encodeURIComponent(new URLSearchParams(location.search).get('id') || '');
 })();

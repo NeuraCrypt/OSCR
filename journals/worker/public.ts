@@ -4,6 +4,8 @@
 //   GET /api/reports/<OSCR-CR-YYYY-NNNN>    one report, as it was frozen at publication
 //   GET /api/reports/by-doi/<doi>           the report of a paper, by its DOI
 //   GET /api/team                           reviewers in term and alumni who chose to be listed, by cohort
+//   GET /api/stats                          the public figures: reports, reviewers, cohorts, agreement
+//   GET /feed.xml                           the latest reports, as an Atom feed
 //   GET /badge/<OSCR-CR-YYYY-NNNN>.svg      the report's badge, for the repository's README
 
 import type { D1Database } from "./env.ts";
@@ -73,4 +75,39 @@ export async function badge(db: D1Database, id: string, name: string): Promise<R
   const right = !row ? "no report" : row.level === 2 ? `code peer reviewed${row.score !== null ? ", " + row.score : ""}` : "machine-checked";
   const svg = badgeSvg(name, right, !row ? "#6b6b6b" : row.level === 2 ? "#1a7f37" : "#3d6fb4");
   return new Response(svg, { status: row ? 200 : 404, headers: { ...HEADERS, "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+}
+
+/** The public figures, every one counted from the rows (nothing typed by hand). */
+export async function stats(db: D1Database, t: number): Promise<Response> {
+  const [reports, people, reviews, cohorts] = await db.batch([
+    db.prepare("SELECT COUNT(*) AS n, SUM(level = 2) AS level2, ROUND(AVG(CASE WHEN level = 2 THEN score END)) AS score, " +
+      "ROUND(AVG(CASE WHEN level = 2 THEN json_extract(body, '$.agreement') END)) AS agreement FROM reports"),
+    db.prepare("SELECT SUM(role = 'reviewer' AND term_ends >= ?) AS reviewers, SUM(role = 'alumni' OR (role = 'reviewer' AND term_ends < ?)) AS alumni FROM people").bind(t, t),
+    db.prepare("SELECT COUNT(*) AS n FROM reviews r JOIN assignments a ON a.dossier_id = r.dossier_id AND a.person_id = r.person_id WHERE a.training = 0"),
+    db.prepare("SELECT COUNT(*) AS n FROM cohorts"),
+  ]);
+  const r = reports.results[0] as { n: number; level2: number | null; score: number | null; agreement: number | null };
+  const p = people.results[0] as { reviewers: number | null; alumni: number | null };
+  return publicJson({
+    reports: r.n, level2: r.level2 ?? 0, level1: r.n - (r.level2 ?? 0), mean_score: r.score, mean_agreement: r.agreement,
+    reviewers: p.reviewers ?? 0, alumni: p.alumni ?? 0, reviews: (reviews.results[0] as { n: number }).n, cohorts: (cohorts.results[0] as { n: number }).n,
+  });
+}
+
+const xml = (s: string) => esc(s);
+
+/** The latest 50 reports, as an Atom feed (RFC 4287), for readers and aggregators. */
+export async function feed(db: D1Database, origin: string, name: string): Promise<Response> {
+  const rows = (await db
+    .prepare("SELECT id, level, published_at, json_extract(body, '$.paper.title') AS title, json_extract(body, '$.paper.doi') AS doi, json_extract(body, '$.summary') AS summary FROM reports ORDER BY published_at DESC LIMIT 50")
+    .all<{ id: string; level: number; published_at: number; title: string; doi: string; summary: string }>()).results;
+  const iso = (t: number) => new Date(t * 1000).toISOString();
+  const updated = rows.length ? iso(rows[0].published_at) : "2026-12-14T00:00:00.000Z";
+  const entries = rows.map((r) => `<entry><id>${xml(origin)}/report.html?id=${r.id}</id><title>${xml(`Report ${r.id}: ${r.title || r.doi}`)}</title>` +
+    `<link href="${xml(origin)}/report.html?id=${r.id}"/><updated>${iso(r.published_at)}</updated>` +
+    `<summary>${xml(`${r.level === 2 ? "Code peer reviewed" : "Machine-checked"}. Paper doi:${r.doi}. ${r.summary ?? ""}`.slice(0, 1000))}</summary></entry>`).join("");
+  const body = `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${xml(origin)}/feed.xml</id>` +
+    `<title>${xml(name)}: code review reports</title><link rel="self" href="${xml(origin)}/feed.xml"/><link href="${xml(origin)}/reports.html"/>` +
+    `<updated>${updated}</updated><author><name>${xml(name)}</name></author>${entries}</feed>`;
+  return new Response(body, { headers: { ...HEADERS, "Content-Type": "application/atom+xml; charset=utf-8", "Cache-Control": "public, max-age=600" } });
 }

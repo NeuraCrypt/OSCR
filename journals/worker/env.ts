@@ -19,6 +19,8 @@ export interface JournalsEnv {
   /** The editors' ORCID iDs, comma separated: the only people who upload dossiers, assign reviewers,
    *  admit candidates and publish reports. */
   EDITOR_ORCIDS?: string;
+  /** The token the Mac sends to write back a report's Zenodo DOI (journals/worker/mac.ts). */
+  MAC_TOKEN?: string;
   /** The built pages (journals/ui/dist). */
   ASSETS?: { fetch(request: Request): Promise<Response> };
 }

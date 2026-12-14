@@ -60,6 +60,18 @@ function paper(doi: string, title: string): Dossier {
 async function answerAll(b: Browser, id: number, pick: (c: Dossier["cards"][number]) => string) {
   for (const c of DEMO.cards) await ok(b.post(`/api/review/${id}/answer`, { card: c.id, answer: pick(c), justification: JUST }));
 }
+// The 3 training reviews each new reviewer does first (on dossiers without authors).
+for (const b of [r1, r2]) {
+  for (let i = 0; i < 3; i++) {
+    const d = paper(`10.5555/training.${b.orcid}.${i}`, `Training dossier ${i + 1} (local test)`);
+    d.paper.authors_orcid = [];
+    const id = (await ok(editor.post("/api/editor/dossier", { dossier: d }))).id;
+    await ok(editor.post("/api/editor/assign", { dossier: id, orcid: b.orcid, training: true }));
+    await answerAll(b, id, (c) => c.options[0].value);
+    await ok(b.post(`/api/review/${id}/finish`, { assessment: many(110, "trained"), name: "Trainee", honour: true }));
+    await ok(editor.post("/api/editor/feedback", { dossier: id, orcid: b.orcid, text: "Good reasons; look at the README before answering the last question." }));
+  }
+}
 // A published report (a local test paper, not a real one).
 const one = (await ok(editor.post("/api/editor/dossier", { dossier: paper("10.5555/local.test.1", "Theta bursts in the hippocampus during spatial memory (local test)") }))).id;
 await ok(author.post(`/api/author/${one}/reply`, { fact: "f01", text: "We changed the baseline to the paper's window in version 1.1 of the repository; the results do not change." }));

@@ -122,5 +122,23 @@ and secret (pasted, never shown; the registry's ORCID application can serve once
 include `https://<journals address>/api/auth/orcid/callback`), `ORCID_ISSUER` and `EDITOR_ORCIDS`. A
 subdomain (`journals.openscicode.org`) is one line of `wrangler.toml`, the owner's choice.
 
-**Not built yet**: the report's DOI (Zenodo, from the Mac, like the tracing maps), the certificate, the
-upload of dossiers from the Mac without the editor's page, reminders (in the site only: no email).
+**Online since 2026-12-14** at https://oscr-journals.yannbellec-b.workers.dev (database `oscr_journals`,
+id in `wrangler.toml`). The sign-in needs an ORCID application on the real ORCID (orcid.org): the registry's
+own application is on ORCID's sandbox, where real iDs do not exist.
+
+**Added the same day**:
+- **Training reviews** (`migrations/d1-journals/0002_training.sql`): a new reviewer finishes 3 supervised
+  training reviews (`assign` with `training: true`, on any dossier, even a published one) before any real
+  one; the editor writes each a note (`/api/editor/feedback`), read by the trainee only. A training review
+  never counts in a score, an agreement or a report.
+- **The certificate** (`certificate.html?id=`): one page to print or save as PDF, from the frozen report.
+- **The standard** (`standard.html`): how a review is made and scored, version 1, the honour code; its
+  questions come from the dossier format, held equal to `oscr/dossier.py` by a test.
+- **Zenodo DOIs** (`oscr journals deposit`, `oscr/journalsdoi.py`): each level-2 report, resource type
+  peer review, relation `Reviews` to the paper, creators the reviewers with their ORCID iDs, the editor a
+  contributor. Sandbox by default; only a real DOI is written back (`POST /api/mac/zenodo`, the Mac's token
+  `org.oscr.journals-mac` = the Worker's secret `MAC_TOKEN`, made by the setup script). Level 1 never.
+- **Public figures** (`/api/stats`, on the home page) and an **Atom feed** of the reports (`/feed.xml`).
+
+**Not built yet**: the upload of dossiers from the Mac without the editor's page, reminders (in the site
+only: no email), levels 3 and 4 (they need running the authors' code: D00-11, the owner's decision).

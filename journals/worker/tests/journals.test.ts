@@ -94,6 +94,19 @@ async function admit(b: Browser) {
   assert.equal((await editor.post("/api/editor/decide", { orcid: b.orcid, decision: "accepted", cohort: "ramon-y-cajal" })).status, 200);
 }
 
+/** The 3 supervised training reviews a new reviewer finishes before a real one, each on its own dossier. */
+async function train(b: Browser) {
+  for (let i = 0; i < 3; i++) {
+    const d = paperDossier();
+    d.paper.doi = `10.1234/training.${b.orcid}.${i}`;
+    d.paper.authors_orcid = [];
+    const id = (await (await editor.post("/api/editor/dossier", { dossier: d })).json()).id;
+    assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: b.orcid, training: true })).status, 200);
+    await review(b, id, (c) => c.options[0].value);
+    assert.equal((await b.post(`/api/review/${id}/finish`, { assessment: many(110), name: "Trainee", honour: true })).status, 200);
+  }
+}
+
 async function upload(): Promise<number> {
   const res = await editor.post("/api/editor/dossier", { dossier: paperDossier() });
   assert.equal(res.status, 200);
@@ -120,7 +133,7 @@ test("a dossier from upload to report: authors, two independent reviewers, the e
 
   // The authors answer first: the paper lists their ORCID iD.
   const mine = await author.get("/api/author/dossiers");
-  assert.deepEqual(mine.dossiers.map((d: { id: number }) => d.id), [id]);
+  assert.ok(mine.dossiers.some((d: { id: number }) => d.id === id));
   assert.equal((await r1.fetch(`/api/author/${id}`)).status, 404, "a reviewer is not an author");
   assert.equal((await author.post(`/api/author/${id}/reply`, { fact: "f01", text: "We fixed the baseline in version 1.1 of the repository." })).status, 200);
   assert.equal((await author.post(`/api/author/${id}/reply`, { fact: "f99", text: "x" })).status, 400);
@@ -128,8 +141,15 @@ test("a dossier from upload to report: authors, two independent reviewers, the e
   // An author never reviews their own paper; only a reviewer in term is assigned.
   assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.author })).status, 409);
   assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r3 })).status, 409);
+  // A real review only after the three training reviews.
+  const early409 = await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r1 });
+  assert.equal(early409.status, 409);
+  assert.match((await early409.json()).error.message, /0 of the 3 training reviews/);
+  await train(r1);
+  await train(r2);
+  assert.deepEqual((await r1.get("/api/me")).training, { done: 3, needed: 3 });
   for (const b of [r1, r2]) assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: b.orcid })).status, 200);
-  assert.equal((await r1.get("/api/my/reviews")).reviews.length, 1);
+  assert.equal((await r1.get("/api/my/reviews")).reviews.filter((r: { training: number }) => !r.training).length, 1);
   assert.equal((await r3.fetch(`/api/review/${id}`)).status, 404, "a dossier is read only by its reviewers");
 
   // While the authors have it, the reviewers cannot answer, and see no reply yet.
@@ -226,4 +246,73 @@ test("every answer carries the security headers; pages come from the assets", as
   w.env.ASSETS = { fetch: async () => new Response("<html>page</html>", { status: 200 }) };
   assert.equal(await (await w.browser().fetch("/review.html")).text(), "<html>page</html>");
   assert.ok(ORIGIN.startsWith("https://"));
+});
+
+test("training reviews: supervised, on any dossier, never in a report, the note for the trainee alone", async () => {
+  await editor.post("/api/editor/cohort", { id: "ramon-y-cajal", name: "Santiago Ramon y Cajal" });
+  for (const b of [r1, r2, r3]) await admit(b);
+  await train(r1);
+  await train(r2);
+  const id = await upload();
+  await editor.post("/api/editor/status", { dossier: id, status: "review" });
+  for (const b of [r1, r2]) await editor.post("/api/editor/assign", { dossier: id, orcid: b.orcid });
+  await review(r1, id, (c) => c.options[1].value);
+  await review(r2, id, (c) => c.options[1].value);
+  for (const b of [r1, r2]) assert.equal((await b.post(`/api/review/${id}/finish`, { assessment: many(120), name: "Reviewer", honour: true })).status, 200);
+  await editor.post("/api/editor/status", { dossier: id, status: "decided" });
+  // A trainee works on the decided dossier, answering differently: nothing of it counts.
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r3 })).status, 409, "a decided dossier takes no real reviewer");
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r3, training: true })).status, 200);
+  assert.equal((await editor.post("/api/editor/assign", { dossier: id, orcid: IDS.r3, training: true })).status, 409, "once");
+  const mine = await r3.get(`/api/review/${id}`);
+  assert.equal(mine.training, true);
+  assert.equal(mine.open, true);
+  await review(r3, id, (c) => c.options[0].value);
+  assert.equal((await r3.post(`/api/review/${id}/finish`, { assessment: many(120), name: "Trainee", honour: true })).status, 200);
+  const view = await editor.get(`/api/editor/dossier/${id}`);
+  assert.equal(view.agreement, 100, "the trainee's other answers change nothing");
+  assert.equal(view.reviewers.filter((r: { training: boolean }) => r.training).length, 1);
+  assert.equal((await editor.post("/api/editor/feedback", { dossier: id, orcid: IDS.r1, text: "Good work on all of it." })).status, 404, "a note goes to a training review only");
+  assert.equal((await editor.post("/api/editor/feedback", { dossier: id, orcid: IDS.r3, text: "Look again at the baseline: the authors fixed it." })).status, 200);
+  assert.match((await r3.get(`/api/review/${id}`)).feedback, /baseline/);
+  const pub = await editor.post("/api/editor/publish", { dossier: id, level: 2, summary: many(40) });
+  const report = await w.browser().get(`/api/reports/${(await pub.json()).report}`);
+  assert.equal(report.reviews.length, 2, "the trainee's review is not in the report");
+  assert.ok(!JSON.stringify(report).includes("Trainee"));
+  assert.equal(report.agreement, 100);
+});
+
+test("the Mac writes back a report's Zenodo DOI with its token, once", async () => {
+  await editor.post("/api/editor/cohort", { id: "ramon-y-cajal", name: "Santiago Ramon y Cajal" });
+  const id = await upload();
+  await editor.post("/api/editor/status", { dossier: id, status: "review" });
+  await editor.post("/api/editor/status", { dossier: id, status: "decided" });
+  const reportId = (await (await editor.post("/api/editor/publish", { dossier: id, level: 1, summary: many(40) })).json()).report;
+  const token = "t".repeat(48);
+  const call = (auth: string, body: unknown) => w.browser().fetch("/api/mac/zenodo", { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await call(`Bearer ${token}`, { report: reportId, doi: "10.5281/zenodo.1" })).status, 401, "no MAC_TOKEN set: closed");
+  w.env.MAC_TOKEN = token;
+  assert.equal((await call(`Bearer ${"x".repeat(48)}`, { report: reportId, doi: "10.5281/zenodo.1" })).status, 401);
+  assert.equal((await call(`Bearer ${token}`, { report: reportId, doi: "not a doi" })).status, 400);
+  assert.equal((await call(`Bearer ${token}`, { report: reportId, doi: "10.5281/zenodo.1" })).status, 200);
+  assert.equal((await call(`Bearer ${token}`, { report: reportId, doi: "10.5281/zenodo.2" })).status, 409, "a DOI once set never changes");
+  assert.equal((await w.browser().get(`/api/reports/${reportId}`)).zenodo_doi, "10.5281/zenodo.1");
+});
+
+test("the public figures and the Atom feed count what is published", async () => {
+  const anyone = w.browser();
+  assert.deepEqual(await anyone.get("/api/stats"), { reports: 0, level2: 0, level1: 0, mean_score: null, mean_agreement: null, reviewers: 0, alumni: 0, reviews: 0, cohorts: 0 });
+  const id = await upload();
+  await editor.post("/api/editor/status", { dossier: id, status: "review" });
+  await editor.post("/api/editor/status", { dossier: id, status: "decided" });
+  await editor.post("/api/editor/publish", { dossier: id, level: 1, summary: many(40) + " <b>&" });
+  const f = await anyone.get("/api/stats");
+  assert.equal(f.reports, 1);
+  assert.equal(f.level1, 1);
+  const feed = await anyone.fetch("/feed.xml");
+  assert.equal(feed.status, 200);
+  assert.match(feed.headers.get("Content-Type") ?? "", /atom\+xml/);
+  const text = await feed.text();
+  assert.match(text, /<entry><id>https:\/\/journals\.test\/report\.html\?id=OSCR-CR-\d{4}-0001<\/id>/);
+  assert.ok(text.includes("&lt;b&gt;&amp;") && !text.includes("<b>"), "every text is escaped");
 });

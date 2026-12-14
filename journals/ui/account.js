@@ -24,7 +24,8 @@
     orcid.href = 'https://orcid.org/' + me.person.orcid;
     let role = ROLE[me.person.role] || '';
     if (me.person.role === 'reviewer' && me.person.term_ends) role += ' Your term ends on ' + J.date(me.person.term_ends) + '.';
-    if (me.person.cohort) role += ' Cohort: ' + me.person.cohort + '.';
+    if (me.person.cohort) role += ' Cohort: ' + (me.person.cohort_name || me.person.cohort) + '.';
+    if (me.person.role === 'reviewer' && me.training) role += ' Training reviews finished: ' + me.training.done + ' of ' + me.training.needed + (me.training.done < me.training.needed ? '. Your real reviews start after them.' : '.');
     if (me.application && me.application.status === 'declined') role = 'Your application was not accepted this time.';
     $('account-role').textContent = role;
     $('apply-link').hidden = me.person.role !== 'none' && !(me.application && me.application.status === 'pending');
@@ -36,7 +37,8 @@
     list.replaceChildren();
     for (const r of (reviews.ok && reviews.data.reviews) || []) {
       const li = J.el('li');
-      li.append(J.link('/review.html?id=' + r.id, r.title || r.doi));
+      li.append(J.link('/review.html?id=' + r.id, (r.training ? 'Training: ' : '') + (r.title || r.doi)));
+      if (r.feedback_at) li.append(J.el('span', 'app-meta', ' The editor wrote you a note.'));
       li.append(J.el('span', 'app-meta', ' ' + (r.finished_at ? 'Finished on ' + J.date(r.finished_at) + '.' : r.answered + ' of ' + r.questions + ' questions answered, due ' + J.date(r.due_at) + ', dossier ' + (STATUS[r.status] || r.status) + '.')));
       list.append(li);
     }

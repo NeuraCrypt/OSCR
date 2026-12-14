@@ -164,3 +164,16 @@ def test_no_inline_script_or_style_the_policy_would_refuse():
     assert "<script>" not in build and "style=\"" not in build.replace('style="">', "")
     # The only inline script element is the example dossier, as data (never run).
     assert build.count("<script type=") == 1 and 'type="application/json" id="demo-dossier"' in build
+
+
+def test_the_public_standard_says_what_the_code_does():
+    # The standard page takes its questions from the example dossier: they must be oscr/dossier.py's own.
+    from oscr import dossier
+    d = json.loads(_text("demo-dossier.json"))
+    for card in d["cards"]:
+        c = dossier.CARDS[card["type"]]
+        assert card["question"] == c["question"] and card["weight"] == c["weight"]
+        assert [(o["value"], o["label"], o["points"]) for o in card["options"]] == [tuple(o) for o in c["options"]]
+    listed = re.search(r"const SETTINGS = \[(.*?)\];", _text("build.js"), re.S).group(1)
+    assert re.findall(r"'([^']+)'", listed) == list(dossier.SETTING.values())
+    assert "write('standard.html'" in _text("build.js") and "write('certificate.html'" in _text("build.js")

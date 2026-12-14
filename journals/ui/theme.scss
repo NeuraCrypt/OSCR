@@ -163,3 +163,15 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .app-team { columns: 1; }
 }
+.app-check { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+// The certificate (certificate.html): a framed page that prints alone.
+.app-certificate { border: 3px double #073f8c; padding: 40px 48px; max-width: 46em; margin: 0 auto; text-align: center; }
+.app-cert-brand { font-family: 'Lora', Georgia, serif; font-size: 1.25rem; color: #073f8c; }
+.app-cert-brand img { height: 28px; vertical-align: middle; }
+.app-cert-kind { font-family: 'Lora', Georgia, serif; font-size: 1.75rem; margin: 12px 0 24px; }
+.app-cert-title { font-size: 1.5rem; margin: 8px 0; }
+@media print {
+  .eds-c-header, .eds-c-footer, .demo-note { display: none !important; }
+  .app-certificate { border-width: 3px; }
+}
+.app-figures { font-size: 1.0625rem; border-left: 4px solid #073f8c; padding: 6px 12px; background: #f2f6fb; }

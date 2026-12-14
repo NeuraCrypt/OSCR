@@ -64,7 +64,7 @@
     const res = await J.api('/api/review/' + id);
     if (!res.ok) return fail(J.errorOf(res));
     const v = res.data;
-    server = { id, open: v.status === 'review', replies: {} };
+    server = { id, open: v.open, replies: {} };
     for (const r of v.author_replies) (server.replies[r.fact] = server.replies[r.fact] || []).push(r.text);
     // What the server holds wins over this browser: an answer recorded there is final.
     const answers = {};
@@ -75,6 +75,11 @@
     $('clear').hidden = true;
     $('side-keep').textContent = 'Each answer you record is kept by the journals and can never be changed. Your drafts stay in this browser until you record them.';
     $('open-file').closest('.review-open').hidden = true;
+    if (v.training) {
+      $('review-status').hidden = false;
+      $('review-status').textContent = 'A training review: the editor reads it and writes you a note. It never counts in a report and is never published.'
+        + (v.feedback ? ' The editor\'s note: ' + v.feedback : '');
+    }
     if (!server.open) {
       $('review-status').hidden = false;
       $('review-status').textContent = v.status === 'authors'
@@ -83,7 +88,7 @@
     }
     if (v.review) {
       $('review-status').hidden = false;
-      $('review-status').textContent = 'Your review was finished on ' + J.date(v.review.finished_at) + '. Thank you. It is kept by the journals and published with the report.';
+      $('review-status').textContent = (v.training && v.feedback ? 'The editor\'s note: ' + v.feedback + ' ' : '') + 'Your review was finished on ' + J.date(v.review.finished_at) + '. Thank you. It is kept by the journals and published with the report.';
     }
   }
 

@@ -374,6 +374,13 @@ def main(argv: list[str] | None = None) -> int:
     ze.add_argument("--create", action="store_true", help="community: create it when it does not exist")
     ze.add_argument("--dry-run", action="store_true", help="deposit: show the record without sending anything")
 
+    jo = sp.add_parser("journals", help="OSCR Journals: a Zenodo DOI for each level-2 report (sandbox by default)")
+    jo.add_argument("action", choices=["deposit"])
+    jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://oscr-journals.yannbellec-b.workers.dev"))
+    jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
+    jo.add_argument("--community", default=cfg.get("OSCR_JOURNALS_COMMUNITY", ""))
+    jo.add_argument("--dry-run", action="store_true", help="show what would be deposited, send nothing")
+
     en = sp.add_parser("enrich", help="Phase 1: the enriched records (bibliography, people, subjects, "
                                       "categories, datasets, repository tools) of the papers already read")
     en.add_argument("--all", action="store_true", help="every paper, not only those never enriched")
@@ -782,6 +789,15 @@ def main(argv: list[str] | None = None) -> int:
                                      window_days=a.window))
         elif a.command == "zenodo":
             _zenodo(con, a)
+        elif a.command == "journals":
+            from . import journalsdoi, zenodo
+            inv = zenodo.Invenio(a.instance, api_token=zenodo.token(a.instance))
+            try:
+                print(json.dumps(journalsdoi.deposit(a.url, inv, community=a.community, dry_run=a.dry_run)))
+            except zenodo.InvenioError as e:
+                raise SystemExit(f"journals deposit: {e}") from e
+            finally:
+                inv.close()
         elif a.command == "d1":
             from . import d1
             print(d1.command(con, a.action, target="remote" if a.remote else "local", budget=a.budget,

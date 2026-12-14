@@ -3,7 +3,8 @@
 // An answer is written once and never changed; the server's own clock times each question.
 //
 //   GET  /api/my/reviews                      the dossiers assigned to me
-//   GET  /api/review/<id>                     the dossier, the authors' replies, my answers, flags, review
+//   GET  /api/review/<id>                     the dossier, the authors' replies, my answers, flags, review,
+//                                             and for a training review the editor's note
 //   POST /api/review/<id>/open    {card}      the question is on my screen (its first time is kept)
 //   POST /api/review/<id>/answer  {card, answer, justification}
 //   POST /api/review/<id>/flag    {fact, wrong, why}
@@ -21,17 +22,25 @@ export async function dossierRow(w: Who, id: number): Promise<DossierRow | null>
   return w.db.prepare("SELECT * FROM dossiers WHERE id = ?").bind(id).first<DossierRow>();
 }
 
-async function assigned(w: Who, id: number): Promise<{ row: DossierRow; dossier: Dossier; due_at: number } | Response> {
-  const a = await w.db.prepare("SELECT due_at FROM assignments WHERE dossier_id = ? AND person_id = ?").bind(id, w.person.id).first<{ due_at: number }>();
+interface Assigned { row: DossierRow; dossier: Dossier; due_at: number; training: boolean; feedback: string; feedback_at: number | null }
+
+async function assigned(w: Who, id: number): Promise<Assigned | Response> {
+  const a = await w.db
+    .prepare("SELECT due_at, training, feedback, feedback_at FROM assignments WHERE dossier_id = ? AND person_id = ?")
+    .bind(id, w.person.id)
+    .first<{ due_at: number; training: number; feedback: string; feedback_at: number | null }>();
   const row = a ? await dossierRow(w, id) : null;
   if (!a || !row) return problem(404, "not_assigned", "This dossier is not assigned to you.", w.cookies);
-  return { row, dossier: JSON.parse(row.body) as Dossier, due_at: a.due_at };
+  return { row, dossier: JSON.parse(row.body) as Dossier, due_at: a.due_at, training: a.training === 1, feedback: a.feedback, feedback_at: a.feedback_at };
 }
+
+/** A real review is answered while the dossier is open for review; a training review at any time. */
+const closed = (a: Assigned) => !a.training && a.row.status !== "review";
 
 export async function myReviews(w: Who): Promise<Response> {
   const rows = await w.db
     .prepare(
-      "SELECT d.id, d.doi, d.status, json_extract(d.body, '$.paper.title') AS title, a.assigned_at, a.due_at, " +
+      "SELECT d.id, d.doi, d.status, json_extract(d.body, '$.paper.title') AS title, a.assigned_at, a.due_at, a.training, a.feedback_at, " +
         "(SELECT COUNT(*) FROM answers x WHERE x.dossier_id = d.id AND x.person_id = a.person_id) AS answered, " +
         "json_array_length(d.body, '$.cards') AS questions, " +
         "(SELECT finished_at FROM reviews r WHERE r.dossier_id = d.id AND r.person_id = a.person_id) AS finished_at " +
@@ -56,6 +65,11 @@ export async function getReview(w: Who, id: number): Promise<Response> {
     {
       id,
       status: a.row.status,
+      // A training review is open whatever the dossier's step; the editor's note on it is the reviewer's alone.
+      open: !closed(a),
+      training: a.training,
+      feedback: a.feedback,
+      feedback_at: a.feedback_at,
       due_at: a.due_at,
       dossier: a.dossier,
       // The authors answered the facts before the review: their words are part of the evidence.
@@ -86,7 +100,7 @@ async function open(w: Who, id: number, body: Record<string, unknown> | null, t:
 async function answer(w: Who, id: number, body: Record<string, unknown> | null, t: number) {
   const a = await assigned(w, id);
   if (a instanceof Response) return a;
-  if (a.row.status !== "review") return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
+  if (closed(a)) return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
   const c = card(a.dossier, body?.card);
   if (!c) return problem(400, "bad_card", "No such question.", w.cookies);
   const choice = c.options.find((o) => o.value === body?.answer);
@@ -109,7 +123,7 @@ async function answer(w: Who, id: number, body: Record<string, unknown> | null, 
 async function flag(w: Who, id: number, body: Record<string, unknown> | null, t: number) {
   const a = await assigned(w, id);
   if (a instanceof Response) return a;
-  if (a.row.status !== "review") return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
+  if (closed(a)) return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
   const fact = typeof body?.fact === "string" ? a.dossier.facts.find((f) => f.id === body.fact) : null;
   if (!fact) return problem(400, "bad_fact", "No such fact.", w.cookies);
   if (body?.wrong === false) {
@@ -127,7 +141,7 @@ async function flag(w: Who, id: number, body: Record<string, unknown> | null, t:
 async function finish(w: Who, id: number, body: Record<string, unknown> | null, t: number) {
   const a = await assigned(w, id);
   if (a instanceof Response) return a;
-  if (a.row.status !== "review") return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
+  if (closed(a)) return problem(409, "not_open", "This dossier is not open for review.", w.cookies);
   const rows = (await w.db.prepare("SELECT card, answer FROM answers WHERE dossier_id = ? AND person_id = ?").bind(id, w.person.id).all<{ card: string; answer: string }>()).results;
   const answers = Object.fromEntries(rows.map((r) => [r.card, r.answer]));
   const left = a.dossier.cards.filter((c) => !answers[c.id]).length;

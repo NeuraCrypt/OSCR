@@ -9,6 +9,7 @@
 #   5. the ORCID sign-in: the client id and secret pasted without being shown (the registry's own ORCID
 #      application may serve, once its list of redirect addresses has the journals' one, printed below);
 #      ORCID_ISSUER says sandbox or production;
+#      and MAC_TOKEN, the Mac's token to write back a report's Zenodo DOI (also in the keychain);
 #   6. the editors' ORCID iDs (EDITOR_ORCIDS). A secret takes effect at once, without a new deployment.
 #   The registry's Worker, its site and its nightly are never touched.
 #
@@ -50,7 +51,15 @@ if ! wr whoami </dev/null >/dev/null 2>&1; then
   echo "then run this script again."
   exit 1
 fi
-(cd "$J/ui" && npm ci --silent && node build.js >/dev/null 2>&1)
+# The logo comes from the registry's brand folder; in a worktree of ~/OSCR, website/public may be absent.
+if [ ! -e "$ROOT/website/public/brand/logo-wordmark.png" ] && [ -d /Volumes/Expansion/OSCR-heavy/website/public ] && [ ! -e "$ROOT/website/public" ]; then
+  ln -s /Volumes/Expansion/OSCR-heavy/website/public "$ROOT/website/public"
+fi
+log=$(mktemp)
+if ! (cd "$J/ui" && npm ci --no-audit --no-fund && node build.js) >"$log" 2>&1; then
+  echo "The pages could not be built. The last lines:"; tail -n 25 "$log"; rm -f "$log"; exit 1
+fi
+rm -f "$log"
 echo "pages built in journals/ui/dist"
 
 say "2/6 The database"
@@ -73,7 +82,7 @@ wr d1 migrations apply oscr_journals --remote </dev/null | tail -n 2
 
 say "3/6 Online"
 url=$(wr deploy </dev/null 2>&1 | grep -o 'https://[^ ]*workers.dev' | head -n 1 || true)
-echo "deployed: ${url:-(the address is in Cloudflare's dashboard)}"
+echo "deployed: ${url:-(the address is in the Cloudflare dashboard)}"
 
 say "4/6 The server key"
 if wr secret list </dev/null 2>/dev/null | grep -qw SESSION_KEY; then
@@ -81,6 +90,18 @@ if wr secret list </dev/null 2>/dev/null | grep -qw SESSION_KEY; then
 else
   openssl rand -base64 48 | tr -d '\n' | wr secret put SESSION_KEY >/dev/null
   echo "SESSION_KEY: made and stored (never shown)"
+fi
+
+# The Mac's token, to write back a report's Zenodo DOI (`oscr journals deposit`): made here, kept in this
+# Mac's keychain (org.oscr.journals-mac) and in the Worker's secrets (MAC_TOKEN), never shown.
+if security find-generic-password -s org.oscr.journals-mac >/dev/null 2>&1; then
+  echo "MAC_TOKEN: already in the keychain, kept"
+else
+  t=$(openssl rand -hex 32)
+  security add-generic-password -U -s org.oscr.journals-mac -a oscr -w "$t"
+  printf '%s' "$t" | wr secret put MAC_TOKEN >/dev/null
+  t=""
+  echo "MAC_TOKEN: made, kept in the keychain and in the Worker (never shown)"
 fi
 
 say "5/6 ORCID sign-in"

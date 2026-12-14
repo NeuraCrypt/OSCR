@@ -11,7 +11,8 @@ import { callback, me, ready, signedIn, signout, start } from "./auth.ts";
 import { editor } from "./editor.ts";
 import { now, type JournalsEnv } from "./env.ts";
 import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
-import { badge, report, reportByDoi, reports, team } from "./public.ts";
+import { macZenodo } from "./mac.ts";
+import { badge, feed, report, reportByDoi, reports, stats, team } from "./public.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
 
 /** The journals' name, written once (journals/ui/config.json, rule J-1). */
@@ -54,6 +55,7 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
 
   const b = /^\/badge\/(OSCR-CR-\d{4}-\d{4})\.svg$/.exec(path);
   if (b) return ready(env) ? badge(env.JOURNALS, b[1], NAME) : problem(503, "not_configured", "The journals are not set up yet.");
+  if (path === "/feed.xml" && get) return ready(env) ? feed(env.JOURNALS, url.origin, NAME) : problem(503, "not_configured", "The journals are not set up yet.");
   if (!path.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
 
   if (path === "/api/auth/orcid/start" && get) return start(request, env, url, t);
@@ -62,8 +64,10 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (path === "/api/signout" && request.method === "POST") return signout(request, env, t);
 
   if (!ready(env)) return problem(503, "not_configured", "The journals are not set up yet.");
+  if (path === "/api/mac/zenodo" && request.method === "POST") return macZenodo(request, env);
   if (get && path === "/api/reports") return reports(env.JOURNALS, url);
   if (get && path === "/api/team") return team(env.JOURNALS, t);
+  if (get && path === "/api/stats") return stats(env.JOURNALS, t);
   const byDoi = /^\/api\/reports\/by-doi\/(.+)$/.exec(path);
   if (get && byDoi) return reportByDoi(env.JOURNALS, decodeURIComponent(byDoi[1]));
   const one = /^\/api\/reports\/([^/]+)$/.exec(path);

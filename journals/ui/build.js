@@ -38,19 +38,19 @@ const header = R('eds-c-header', {
   logo: { link: '/index.html', src: '/oscr.png', alt: 'OSCR' }, snid: false, headerAccount: true, loggedIn: false,
   loginLink: { url: '/api/auth/orcid/start?return=/account.html', text: 'Sign in with ORCID', icon: '#eds-i-user-account-medium' },
   headerNavigation: { navigationText: 'Menu', iconMenu: '#eds-i-menu-medium',
-    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/index.html#how', text: 'How a review works' }, { url: '/team.html', text: 'Reviewers' }, { url: '/apply.html', text: 'Apply to review' }] } });
+    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/standard.html', text: 'The standard' }, { url: '/team.html', text: 'Reviewers' }, { url: '/apply.html', text: 'Apply to review' }] } });
 const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: 'Footer', links: [] }, currentYear: new Date().getFullYear(),
   productGroups: [
-    { title: NAME, items: [{ url: '/reports.html', text: 'All reports' }, { url: '/index.html#how', text: 'How a review works' }, { url: '/example-report.html', text: 'An example report' }] },
+    { title: NAME, items: [{ url: '/reports.html', text: 'All reports' }, { url: '/standard.html', text: 'The review standard' }, { url: '/example-report.html', text: 'An example report' }] },
     { title: 'For authors', items: [{ url: '/account.html', text: 'Your papers and your answers' }, { url: '/index.html#authors', text: 'What the authors do' }] },
-    { title: 'For reviewers', items: [{ url: '/apply.html', text: 'Apply to review' }, { url: '/team.html', text: 'Reviewers and alumni' }, { url: '/review.html', text: 'Try a review on an example' }] },
+    { title: 'For reviewers', items: [{ url: '/apply.html', text: 'Apply to review' }, { url: '/team.html', text: 'Reviewers and alumni' }, { url: '/review.html', text: 'Try a review on an example' }, { url: '/standard.html#honour', text: 'The honour code' }] },
     { title: 'OSCR', items: [{ url: 'https://openscicode.org/', text: 'Open Scientific Code Registry' }, { url: '/privacy.html', text: 'Privacy' }] }] })
     // Elements' footer writes its owner's copyright: the journals' own pages carry OSCR's (J-5).
   .replace(/&copy; (\d{4}) Springer Nature/, '&copy; $1 Open Scientific Code Registry');
 const DEMO_NOTE = '<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>';
 // A page: Elements' header and footer, the one stylesheet, and its scripts (no inline script: the pages' policy
 // allows scripts from the journals' own site only). `page` names the page for public.js (body data-page).
-const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
+const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
 ${opts.note === undefined ? '' : opts.note}
 ${header}<main id="main">${body}</main>${footer}${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
 const write = (file, html) => fs.writeFileSync(path.join(OUT, file), html);
@@ -69,7 +69,7 @@ const how = `<h2 class="section-title" id="how">How a review works</h2><ol class
 <li>An editor reads the reviews side by side and signs the report. The report is published here, with its number, its score, the signed reviews and a badge for the code's README.</li></ol>`;
 const home = hero(NAME, 'Independent, signed peer review of the link between a paper and its code. The machine prepares the evidence in the open; human reviewers judge it and sign.', {
   buttons: [{ linkUrl: '/reports.html', text: 'Read the reports', template: 'eds-c-buttonPlain' }, { linkUrl: '/apply.html', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
- + `<div class="u-container"><h2 class="section-title">Latest code review reports</h2><ul id="home-reports" class="app-reports"></ul>
+ + `<div class="u-container"><p id="home-stats" class="app-figures" hidden></p><h2 class="section-title">Latest code review reports</h2><ul id="home-reports" class="app-reports"></ul>
 <p id="home-none" class="app-meta" hidden>No report is published yet. The first reports come from a pilot on EEG and MEG papers whose authors agree to take part. <a href="/example-report.html">See what a report looks like</a>.</p>
 ${how}<p><a href="/review.html">Try the review page on an invented example</a>.</p></div>` + reportCard;
 write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public.js'] }));
@@ -77,7 +77,7 @@ write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public
 // ---- All the reports, 50 a page.
 write('reports.html', page('Reports (' + NAME + ')', hero('Code review reports', 'Every report published by ' + NAME + ', the latest first. A report is frozen when it is published.')
  + `<div class="u-container"><ul id="all-reports" class="app-reports"></ul><p id="all-none" class="app-meta" hidden>No report is published yet.</p>
-<p class="app-pages"><a id="reports-prev" hidden>Newer reports</a> <a id="reports-next" hidden>Older reports</a></p></div>` + reportCard, { page: 'reports', scripts: ['app.js', 'public.js'] }));
+<p class="app-pages"><a id="reports-prev" hidden>Newer reports</a> <a id="reports-next" hidden>Older reports</a></p><p class="app-meta">New reports as a feed: <a href="/feed.xml">feed.xml</a> (Atom).</p></div>` + reportCard, { page: 'reports', scripts: ['app.js', 'public.js'] }));
 
 // ---- One report (report.html?id=OSCR-CR-YYYY-NNNN), filled from the API.
 write('report.html', page('Report (' + NAME + ')', `<div class="u-container">${say('report-say')}<div id="report-in" hidden>
@@ -90,9 +90,40 @@ write('report.html', page('Report (' + NAME + ')', `<div class="u-container">${s
 <section id="report-replies-section"><h2 class="section-title">The authors' answers</h2><ul id="report-replies"></ul></section>
 <section id="report-reviews-section"><h2 class="section-title">The signed reviews</h2><div id="report-reviews"></div></section>
 <h2 class="section-title">Sentence for the paper</h2><p id="report-sentence" class="cite"></p>
+<p id="report-zenodo" hidden>This report is archived at Zenodo: <a rel="noopener"></a>.</p>
 </div><aside><div class="panel"><h3>Score</h3><p id="report-score" class="score"></p><p id="report-score-text"></p></div>
+<div class="panel"><h3>Certificate</h3><p><a id="report-certificate">The certificate, to print or save as PDF</a></p></div>
 <div class="panel"><h3>Badge</h3><p><img id="report-badge" alt=""></p><p class="app-meta">For the code's README, in Markdown:</p><pre id="report-badge-code" class="app-code"></pre></div></aside></div></div></div>`,
   { page: 'report', scripts: ['app.js', 'public.js'] }));
+
+// ---- The standard: how a review is made and scored, version 1. The questions come from the dossier format
+// (demo-dossier.json, held equal to oscr/dossier.py CARDS by a test), so the page never drifts from the code.
+const SETTINGS = ['High-pass filter', 'Low-pass filter', 'Line-noise notch filter', 'Resampling', 'Sampling rate', 'Epoch window',
+  'Baseline window', 'Number of ICA components', 'Significance threshold (alpha)', 'Number of permutations', 'Amplitude rejection threshold'];
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const cardsOf = JSON.parse(fs.readFileSync(path.join(__dirname, 'demo-dossier.json'), 'utf8')).cards;
+const questionRows = cardsOf.map((c) => `<tr><td>${esc(c.question)}</td><td>${c.weight}</td><td>${c.options.map((o) => esc(o.label) + ': ' + (o.points === null ? 'out of the score' : o.points)).join('<br>')}</td></tr>`).join('');
+write('standard.html', page('The review standard (' + NAME + ')', hero('The ' + NAME + ' review standard, version 1', 'How a review of the link between a paper and its code is made, scored and published. Dated 14 December 2026.')
+ + `<div class="u-container app-text">
+<h2 class="section-title">1. What is reviewed</h2><p>The link between a paper and its code: does the code do what the Methods say, is anything missing, is the method right, can the analysis be redone. The journals never run the authors' code and never change it. The first reviews are on EEG and MEG papers whose code is public.</p>
+<h2 class="section-title">2. What the machine does</h2><p>The machine reads the paper's text and the code as text. It looks for these settings in both: ${SETTINGS.join(', ')}. For each one it writes a fact: the same value in the paper and the code, a different value, a value of the paper not found in the code, a setting the paper states but no code sets, or a setting the code applies but the paper never states. Each fact shows its evidence: the paper's sentence and the code's lines. A local language model reads the differences a second time; its reading is shown, and it never changes a fact.</p>
+<h2 class="section-title">3. What the authors do</h2><p>The authors see the facts first. During 14 days they can answer each one: what the code really does, a fix they made in their own repository, or why a difference does not change a result. Their answers go to the reviewers and are published with the report.</p>
+<h2 class="section-title">4. What the reviewers do</h2><p>At least two reviewers, each alone, read the facts and the authors' answers. A reviewer marks a fact when the machine is wrong, and says why. A reviewer never compares numbers by hand: that is the machine's work. A reviewer answers the questions that need a researcher's judgement. Each answer needs a written reason. Each answer is recorded once and can never be changed. The server notes when each question was opened and when it was answered. No reviewer sees another reviewer's answers. The review ends with a signed assessment of 100 to 250 words and the problems the machine missed.</p>
+<table class="findings"><thead><tr><th>Question</th><th>Weight</th><th>Answers and their points</th></tr></thead><tbody>${questionRows}</tbody></table>
+<p>The first question is asked once for each difference inside a paragraph tied to the code, unless the local model found no real difference. The three others are asked once for the whole paper.</p>
+<h2 class="section-title">5. The score</h2><p>Each setting the machine found the same in the paper and the code counts 1 point out of 1. Each answer counts its points times the weight of its question, out of that weight. The score is the points earned divided by the points possible, times 100. "I cannot tell" and "the machine is wrong" are left out of the score; they lower the coverage, which is shown with the score. The report's score is the mean of the reviewers' scores. The agreement is the share of questions to which two reviewers gave the same answer, among the questions both could judge.</p>
+<h2 class="section-title">6. Levels</h2><p>Level 1, machine-checked: the facts and the authors' answers, signed by an editor, without reviewers. Level 2, code peer reviewed: at least two finished reviews and an editor's summary. Levels that need running the code are not offered.</p>
+<h2 class="section-title">7. Who reviews</h2><p>Any researcher with an ORCID iD can apply, with or without a sponsor. The application is long on purpose. An accepted reviewer joins a named cohort for 6 months and first does 3 training reviews, read by an editor and never published. Then they review real dossiers. A reviewer never reviews a paper they wrote. Reviews are signed with the reviewer's name and ORCID iD.</p>
+<h2 class="section-title" id="honour">8. The honour code</h2><ol class="app-steps"><li>I look at the paper and the code myself.</li><li>My answers and my words are my own judgement.</li><li>I say "I cannot tell" when I cannot tell.</li><li>I declare every conflict of interest, and I do not review the work of my lab, my collaborators or my competitors.</li><li>I keep what I read in a dossier to the review until the report is published.</li></ol>
+<h2 class="section-title">9. What a report holds</h2><p>Its number, the paper's DOI, the facts with their verdicts, the places in the code (file and line, never the code itself), the paper's own sentences only when the paper is under an open licence, the authors' answers, the signed reviews, the score, the agreement, the editor's summary and signature, a certificate and a badge. A published report never changes.</p>
+</div>`, { scripts: ['app.js'] }));
+
+// ---- The certificate of a report (certificate.html?id=...): one page, to print or save as PDF.
+write('certificate.html', page('Certificate (' + NAME + ')', `<div class="u-container">${say('cert-say')}<div id="cert-in" class="app-certificate" hidden>
+<p class="app-cert-brand"><img src="/oscr.png" alt="OSCR"> ${NAME}</p><p id="cert-level" class="app-cert-kind"></p>
+<p class="app-meta">This certifies that, for the paper</p><h1 id="cert-title" class="app-cert-title"></h1><p id="cert-doi"></p>
+<p id="cert-what"></p><p id="cert-score"></p><p id="cert-people"></p><p id="cert-id" class="app-meta"></p>
+<p class="app-meta">Anyone can check this certificate at <a id="cert-check"></a></p></div></div>`, { page: 'certificate', scripts: ['app.js', 'public.js'] }));
 
 // ---- The reviewers and alumni who chose to be listed, by cohort.
 write('team.html', page('Reviewers (' + NAME + ')', hero('Reviewers', 'The people who review for ' + NAME + ', by cohort. Each cohort is named after a scientist of the past. Only those who chose to be listed appear here.')
@@ -190,9 +221,9 @@ write('privacy.html', page('Privacy (' + NAME + ')', hero('Privacy', 'What ' + N
 <h2 class="section-title">If you only read</h2><p>Reading the reports needs no account. The journals set no cookie for a reader and keep nothing about you.</p>
 <h2 class="section-title">If you sign in</h2><p>You sign in with ORCID. The journals receive your ORCID iD and the name your ORCID record shows. They never ask for, read or keep your email address. A cookie keeps you signed in; the journals keep only a fingerprint (a SHA-256) of it, never the cookie itself.</p>
 <h2 class="section-title">If you apply to review</h2><p>The journals keep your answers, your sponsor's ORCID iD if you give one, the date, and the editors' decision with their note. Only the editors read an application. If you ticked the box, your name, your ORCID iD and your cohort are shown on the reviewers' page.</p>
-<h2 class="section-title">If you review</h2><p>The journals keep each answer with its reason, the time you opened each question and the time you recorded it, your marks on the machine's findings, your assessment, your signature and your score. No other reviewer sees them before the editor decides. When the report is published, your assessment, your name, your ORCID iD and your score are published with it.</p>
+<h2 class="section-title">If you review</h2><p>The journals keep each answer with its reason, the time you opened each question and the time you recorded it, your marks on the machine's findings, your assessment, your signature and your score. No other reviewer sees them before the editor decides. When the report is published, your assessment, your name, your ORCID iD and your score are published with it. Your first 3 reviews are training reviews: the editor reads them and writes you a note that only you read; they are never published.</p>
 <h2 class="section-title">If you are an author of a reviewed paper</h2><p>The journals know you are an author from the ORCID iDs listed on the paper. Your answers to the findings are kept, read by the reviewers and the editor, and published with the report, with your name.</p>
-<h2 class="section-title">What leaves</h2><p>Nothing is sold or shared. The journals run on Cloudflare (their servers and their database). A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
+<h2 class="section-title">What leaves</h2><p>Nothing is sold. The journals run on Cloudflare (their servers and their database). A peer-reviewed report is also archived at Zenodo (CERN), with a DOI: the archive holds the published report, so the reviewers' names and ORCID iDs are in it. A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
 </div>`, { scripts: ['app.js'] }));
 
 write('404.html', page('Page not found (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Page not found</h1><p>This page does not exist. <a href="/index.html">Go to the home page</a> or <a href="/reports.html">read the reports</a>.</p></div>`, { scripts: ['app.js'] }));

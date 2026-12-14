@@ -9,6 +9,7 @@
 //   POST /api/signout
 
 import { randomToken, sameText } from "../../website/worker/account/crypto.ts";
+import { trainingDone, TRAINING_REVIEWS } from "./editor.ts";
 import { beginFlow, callbackUrl, FLOW_COOKIE, openFlow } from "../../website/worker/account/flow.ts";
 import { clearCookie, json, problem, readCookie, redirect, withQuery } from "../../website/worker/account/http.ts";
 import { exchange, identify, orcidId, provider, type Provider } from "../../website/worker/account/providers.ts";
@@ -145,11 +146,15 @@ export async function me(request: Request, env: JournalsEnv, t: number): Promise
   if (w instanceof Response) return w.status === 401 ? json({ signed_in: false, available: true }, 200) : w;
   const p = w.person;
   const application = await w.db.prepare("SELECT status, submitted_at, decided_at FROM applications WHERE person_id = ?").bind(p.id).first();
+  const cohort = p.cohort ? await w.db.prepare("SELECT name FROM cohorts WHERE id = ?").bind(p.cohort).first<{ name: string }>() : null;
+  const training = await trainingDone(w, p.id);
   return json(
     {
       signed_in: true,
       available: true,
-      person: { orcid: p.orcid, name: p.display_name, role: p.role, cohort: p.cohort, term_ends: p.term_ends, public: !!p.public },
+      person: { orcid: p.orcid, name: p.display_name, role: p.role, cohort: p.cohort, cohort_name: cohort?.name ?? null, term_ends: p.term_ends, public: !!p.public },
+      // Real reviews come after TRAINING_REVIEWS finished training reviews.
+      training: { done: training, needed: TRAINING_REVIEWS },
       editor: w.editor,
       application,
       csrf: await csrfToken(w.key, w.session.idHash),
