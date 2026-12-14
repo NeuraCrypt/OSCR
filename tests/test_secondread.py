@@ -12,7 +12,7 @@ from datetime import time as dtime
 import httpx
 import pytest
 
-from oscr import classify, findings, secondread
+from oscr import classify, findings, secondread, watchdog
 from tests.test_findings import harvest  # noqa: F401  (the fixture: a throwaway harvest with one EEG paper)
 
 ROWS = [(1, "import mne"), (2, "raw.filter(1., 40.)"), (3, "epochs = mne.Epochs(raw, events, tmin=-0.2, tmax=0.8)")]
@@ -79,8 +79,19 @@ def test_the_model_waits_for_its_window_and_for_the_nightly(tmp_path):
     assert secondread.may_run(None, now=False, clock=at(1, 30)) == (True, "")
     assert secondread.may_run(None, now=False, clock=at(4, 5))[1] == "after 04:00, the nightly publication comes"
     lock = tmp_path / "nightly.lock"
-    lock.write_text("")
-    assert secondread.may_run(lock, now=False, clock=at(2, 0))[1] == "the nightly publication is running"
+    assert secondread.may_run(lock, now=False, clock=at(2, 0)) == (True, "")  # no file
+    lock.write_text("")  # the file stays between nights: on its own it is no publication (14/12 night)
+    assert secondread.may_run(lock, now=False, clock=at(2, 0)) == (True, "")
+    held = watchdog.acquire_lock(lock)  # the nightly's own way of holding it
+    assert held is not None
+    try:
+        assert secondread.may_run(lock, now=False, clock=at(2, 0))[1] == "the nightly publication is running"
+    finally:
+        held.close()
+    assert secondread.may_run(lock, now=False, clock=at(2, 0)) == (True, "")
+    again = watchdog.acquire_lock(lock)  # checking never keeps the nightly out
+    assert again is not None
+    again.close()
     assert secondread.seconds_left(at(3, 50)) == 600 and secondread.seconds_left(at(5, 0)) == 0
     assert classify.GPU_WINDOW == (dtime(1, 0), dtime(7, 0))  # D6 is the owner's rule: unchanged here
 

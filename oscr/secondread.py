@@ -28,6 +28,7 @@ code lines around the rule's line, and to say whether the code does what the pap
 from __future__ import annotations
 
 import csv
+import fcntl
 import json
 import re
 import sqlite3
@@ -249,9 +250,27 @@ def may_run(nightly_lock: Path | None, now: bool, clock: datetime | None = None)
         return False, "outside 01:00-07:00 (rule D6)"
     if t >= STOP_AT:
         return False, f"after {STOP_AT:%H:%M}, the nightly publication comes"
-    if nightly_lock is not None and nightly_lock.exists():
+    if nightly_lock is not None and nightly_holds(nightly_lock):
         return False, "the nightly publication is running"
     return True, ""
+
+
+def nightly_holds(lock: Path) -> bool:
+    """Whether a publication holds the nightly's lock now. The lock file stays on disk between nights
+    (`watchdog.acquire_lock` holds it with flock while the process lives), so its existence says
+    nothing: a shared, non-blocking flock fails only while the nightly holds it, and is released at
+    once (the nightly starts at 04:17, the model stops at 04:00)."""
+    try:
+        f = open(lock)
+    except FileNotFoundError:
+        return False
+    with f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return False
 
 
 def seconds_left(clock: datetime | None = None) -> float:
