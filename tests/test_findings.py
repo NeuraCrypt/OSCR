@@ -306,3 +306,20 @@ def test_the_command_line(harvest, tmp_path, capsys):
     assert "reviewed 1" in capsys.readouterr().out
     assert cli.main(["--db", str(path), "findings", "show", "--doi", "10.1/eeg", "--findings-db", str(out)]) == 0
     assert "paper says 0.1" in capsys.readouterr().out
+
+
+def test_every_action_parses_through_the_harvesters_parser(harvest, tmp_path, capsys):
+    # The harvester's parser matches abbreviations of its own options first: `--n` once read as an
+    # ambiguous `--no-…` (2026-12-14). Every option of `findings` goes through the real command line.
+    from oscr import cli
+    path, cache = harvest
+    base = ["--db", str(path), "--cache", str(cache), "findings"]
+    out = ["--findings-db", str(tmp_path / "f.db")]
+    sheet = str(tmp_path / "s.csv")
+    assert cli.main(base + ["run", *out, "--modality", "eeg,meg", "--limit", "5", "--redo"]) == 0
+    assert cli.main(base + ["stats", *out]) == 0
+    assert cli.main(base + ["sample", *out, "--csv", sheet, "--size", "5", "--seed", "2"]) == 0
+    assert cli.main(base + ["measure", *out, "--csv", sheet]) == 0
+    assert cli.main(base + ["second-read", *out, "--model", "m", "--ollama", "http://127.0.0.1:9",
+                            "--nightly-lock", str(tmp_path / "lock")]) == 0
+    assert "findings written to" in capsys.readouterr().out

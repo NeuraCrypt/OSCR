@@ -43,7 +43,7 @@ oscr findings run                      # EEG and MEG papers with aligned pairs, 
 oscr findings run --doi 10.1234/x      # one paper (repeatable), --redo to review again
 oscr findings show --doi 10.1234/x     # the findings of one paper, in words
 oscr findings stats                    # counts by scope, verdict and kind
-oscr findings sample --n 50            # data/review/sample.csv, to label by hand
+oscr findings sample --size 50          # data/review/sample.csv, to label by hand
 oscr findings measure                  # the share of findings labelled right, per verdict and kind
 ```
 

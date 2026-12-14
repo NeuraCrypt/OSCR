@@ -1119,7 +1119,7 @@ def main(a) -> int:
         elif a.action == "stats":
             print(stats(out))
         elif a.action == "sample":
-            k = sample(out, a.csv, a.n, a.seed)
+            k = sample(out, a.csv, a.size, a.seed)
             print(f"{k} findings written to {a.csv}: write right or wrong in the label column, then "
                   f"`oscr findings measure --csv {a.csv}`")
         elif a.action == "measure":
