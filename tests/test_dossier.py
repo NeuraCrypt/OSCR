@@ -1,13 +1,14 @@
-"""OSCR Journals, phase 3: the review dossier of one paper (oscr/dossier.py) and its score."""
+"""OSCR Journals, phase 3: the review dossier of one paper (oscr/dossier.py) and its score.
+
+The machine checks the values; the human answers questions of judgement (the owner's decision, 2026-12-14)."""
 from __future__ import annotations
 
-import csv
 import json
 
 import pytest
 from test_findings import harvest  # noqa: F401  (the fixture: one EEG paper, one script, one aligned pair)
 
-from oscr import dossier, findings
+from oscr import dossier, findings, secondread
 
 
 @pytest.fixture
@@ -19,30 +20,40 @@ def reviewed(harvest, tmp_path):  # noqa: F811
     return src, out, cache
 
 
-def test_the_dossier_holds_the_cards_and_never_the_finding_ids(reviewed):
+def test_the_machine_checks_the_values_and_the_human_judges(reviewed):
     src, out, cache = reviewed
     d, key = dossier.build(out, src, cache, "10.1/EEG")
-    assert d["format"] == dossier.FORMAT and d["method"] == findings.METHOD
-    assert d["paper"]["doi"] == "10.1/EEG"
-    gap = [c for c in d["cards"] if c["machine"]["verdict"] == "gap"]
-    assert len(gap) == 1
-    c = gap[0]
-    assert c["setting"] == "High-pass filter" and c["type"] == "check"
-    assert c["paper"]["says"] == "0.1 Hz" and c["code"]["sets"] == "1 Hz"
-    assert "0.1 and 40 Hz" in c["paper"]["sentence"]  # the paper's own sentence, its case kept
-    assert c["code"]["path"] == "pre.py" and c["code"]["line"] == 2
-    assert any(l["n"] == 2 and "raw.filter(1., 40.)" in l["text"] for l in c["code"]["lines"])
-    assert [x["id"] for x in d["cards"]] == [f"c{n:02d}" for n in range(1, len(d["cards"]) + 1)]
-    # The page never learns which finding a card is: that is the key's, kept in its own file.
-    assert all("finding" not in x for x in d["cards"])
-    assert set(key["findings"]) == {x["id"] for x in d["cards"]}
+    assert d["format"] == dossier.FORMAT and d["method"] == findings.METHOD and d["paper"]["doi"] == "10.1/EEG"
+    gap = [f for f in d["facts"] if f["status"] == "gap"]
+    assert len(gap) == 1  # the pair's gap and the paper's not_found of the same values: one fact
+    f = gap[0]
+    assert f["setting"] == "High-pass filter" and f["paper"]["says"] == "0.1 Hz" and f["code"]["sets"] == "1 Hz"
+    assert "0.1 and 40 Hz" in f["paper"]["sentence"]  # the paper's own sentence, its case kept
+    assert f["code"]["path"] == "pre.py" and f["code"]["line"] == 2
+    assert any(line["n"] == 2 and "raw.filter(1., 40.)" in line["text"] for line in f["code"]["lines"])
+    assert f["model"] is None and "not read it yet" in f["model_words"]
+    # No question asks a human to compare two numbers: the cards are questions of judgement.
+    assert [c["type"] for c in d["cards"]] == ["impact", "missing", "method", "reproducible"]
+    assert d["cards"][0]["fact"] == f["id"]
+    for c in d["cards"]:
+        assert c["options"] and any(o["points"] is None for o in c["options"])  # "I cannot tell"
+    assert d["repositories"][0]["repo"] == "github.com/x/y"
+    assert [f["path"] for f in d["repositories"][0]["files"]] == ["pre.py"]
+    # The page never needs the machine's row numbers: they are the key's, in its own file.
+    assert all("finding" not in x for x in d["facts"]) and set(key["facts"]) == {x["id"] for x in d["facts"]}
 
 
-def test_the_order_is_drawn_from_the_paper_and_is_the_same_each_time(reviewed):
+def test_a_difference_the_local_model_ruled_out_is_not_asked(reviewed):
     src, out, cache = reviewed
-    a, _ = dossier.build(out, src, cache, "10.1/eeg")
-    b, _ = dossier.build(out, src, cache, "10.1/eeg")
-    assert [c["setting"] for c in a["cards"]] == [c["setting"] for c in b["cards"]]
+    gap = out.execute("SELECT id FROM finding WHERE verdict = 'gap'").fetchone()["id"]
+    out.executescript(secondread.SCHEMA)
+    ins = "INSERT INTO second_read (finding_id, model, prompt_version, verdict, at) VALUES (?, ?, 'p1', ?, ?)"
+    out.execute(ins, (gap, secondread.DEFAULT_MODEL, "same", 1.0))
+    out.execute(ins, (gap, "other:1b", "different", 2.0))  # later, but not the default model
+    out.commit()
+    d, _ = dossier.build(out, src, cache, "10.1/eeg")
+    assert "impact" not in [c["type"] for c in d["cards"]]
+    assert next(f for f in d["facts"] if f["status"] == "gap")["model"] == "same"
 
 
 def test_a_paper_without_findings_is_said(reviewed):
@@ -67,42 +78,21 @@ def test_email_addresses_in_the_code_are_masked(harvest, tmp_path):  # noqa: F81
     assert "jane.doe@example.org" not in json.dumps(d)
 
 
+def _card(kind, cid):
+    c = dossier._card(kind)
+    c["id"] = cid
+    return c
+
+
 def test_score_and_coverage():
-    d = {"cards": [
-        {"id": "c01", "type": "check", "weight": 1}, {"id": "c02", "type": "check", "weight": 3},
-        {"id": "c03", "type": "check", "weight": 1}, {"id": "c04", "type": "undocumented", "weight": 1}]}
-    # "cannot tell" lowers the coverage, never the score; an undocumented card is not in the score.
-    s = dossier.score(d, {"c01": "yes", "c02": "no", "c03": "cannot_tell", "c04": "no"})
-    assert s == {"score": 25, "coverage": 80, "checked": 4, "of": 5}
-    assert dossier.score(d, {})["score"] is None
-    # With the key, the control cards (other papers) leave the paper's score.
-    key = {"controls": {"c02": "yes"}}
-    assert dossier.score(d, {"c01": "yes", "c02": "no"}, key)["score"] == 100
-    assert dossier.controls_passed(key, {"c02": "no"}) == {"right": 0, "wrong": 1, "cannot_tell": 0}
-
-
-def test_control_cards_come_from_labelled_findings_of_other_papers(reviewed, tmp_path):
-    src, out, cache = reviewed
-    # The only paper of the fixture plays "another paper": its labelled gap becomes a control of a
-    # paper that has a finding of its own (copied under another DOI).
-    gap = out.execute("SELECT * FROM finding WHERE verdict = 'gap'").fetchone()
-    sheet = tmp_path / "labels.csv"
-    with sheet.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["finding", "doi", "verdict", "label"])
-        w.writeheader()
-        w.writerow({"finding": gap["id"], "doi": "10.1/eeg", "verdict": "gap", "label": "right"})
-    cols = [r[1] for r in out.execute("PRAGMA table_info(finding)") if r[1] != "id"]
-    out.execute(f"INSERT INTO finding ({', '.join(cols)}) SELECT {', '.join('?' if c == 'doi' else c for c in cols)} "
-                "FROM finding WHERE verdict = 'match' LIMIT 1", ("10.2/other",))
-    out.commit()
-    d, key = dossier.build(out, src, cache, "10.2/other", sheet)
-    assert len(key["controls"]) == 1
-    cid, truth = next(iter(key["controls"].items()))
-    assert truth == "no"  # a right gap: the code does not do what the paper says
-    control = next(c for c in d["cards"] if c["id"] == cid)
-    assert control["machine"]["verdict"] == "gap"  # its own reading, like any card: nothing tells it apart
-    p, k = dossier.write(d, key, tmp_path / "out" / "d.json")
-    assert "controls" not in p.read_text() and json.loads(k.read_text())["controls"] == key["controls"]
+    d = {"facts": [{"status": "match"}, {"status": "match"}, {"status": "gap"}],
+         "cards": [_card("impact", "c01"), _card("missing", "c02"), _card("method", "c03"), _card("reproducible", "c04")]}
+    # 2 matches (2 points) + impact "detail" (1 x 0.5) + missing "nothing" (3 x 1) + method "cannot tell" (out)
+    # + reproducible "no" (3 x 0): 5.5 of 9 points; 7 of the 10 weights judged.
+    s = dossier.score(d, {"c01": "detail", "c02": "nothing", "c03": "cannot_tell", "c04": "no"})
+    assert s == {"score": 61, "coverage": 70, "matches": 2, "judged": 7, "of": 10}
+    assert dossier.score(d, {"c01": "machine_wrong"})["coverage"] == 0
+    assert dossier.score({"facts": [], "cards": []}, {})["score"] is None
 
 
 def test_the_command_line(harvest, tmp_path, capsys):  # noqa: F811

@@ -92,26 +92,32 @@ def test_the_review_script_writes_text_never_markup():
     assert not re.search(r"\b(?:alert|confirm|prompt)\(", js)
 
 
-def test_the_machine_reading_is_shown_only_after_the_answer():
+def test_the_human_judges_and_never_compares_numbers():
+    # The owner's decision (2026-12-14): comparing a value of the paper with the code is the machine's work.
     js = _text("review.js")
-    assert "$('machine').hidden = !a.answer;" in js
-    # The values the machine read are part of its reading: they are written only in machine().
-    show = js[js.index("function show("):js.index("function machine(")]
-    assert "c.paper.says +" not in show and "c.code.sets" not in show and "c.code.others" not in show
-    # An answer needs a written justification of the dossier's minimum length.
+    for kind in ("impact", "missing", "method", "reproducible"):
+        assert f"{kind}:" in js or f"'{kind}'" in js
+    assert "Does the code do what the paper says" not in js + _text("build.js") + _text("demo-dossier.json")
+    # Every fact of the machine can be marked wrong, with a reason; every answer needs a written justification.
+    assert "flag-template" in js and "machine_wrong" in js
     assert "justification_min_words" in js and "words(text) < min" in js
 
 
 def test_the_example_dossier_is_marked_as_invented():
     d = json.loads(_text("demo-dossier.json"))
-    assert d["format"] == "oscr-journals-dossier-1" and d["demo"] is True
+    assert d["format"] == "oscr-journals-dossier-2" and d["demo"] is True
     assert "(example)" in d["paper"]["title"] and d["paper"]["doi"].startswith("10.0000/")
-    assert all(set(c) >= {"id", "type", "setting", "question", "paper", "code", "machine"} for c in d["cards"])
-    assert all("finding" not in c for c in d["cards"])
+    assert all(set(f) >= {"id", "setting", "status", "paper", "code"} for f in d["facts"])
+    assert all(set(c) >= {"id", "type", "question", "options", "weight"} for c in d["cards"])
+    assert all("finding" not in f for f in d["facts"])
     assert "id=\"demo-banner\"" in _text("build.js")
 
 
 def test_the_page_score_is_the_python_score():
     # review.js score() and oscr/dossier.py score() must give the same number for the same answers.
+    from oscr import dossier
+    d = json.loads(_text("demo-dossier.json"))
+    answers = {"c01": "detail", "c02": "nothing", "c03": "cannot_tell", "c04": "no"}
+    assert dossier.score(d, answers)["score"] == 65  # 3 matches + 0.5 + 3 = 6.5 points, of 3 + 1 + 3 + 3 = 10
     js = _text("review.js")
-    assert "c.type !== 'check'" in js and "Math.round(100 * yes / judged)" in js and "Math.round(100 * judged / total)" in js
+    assert "f.status === 'match'" in js and "earned += w * o.points" in js and "Math.round(100 * earned / possible)" in js

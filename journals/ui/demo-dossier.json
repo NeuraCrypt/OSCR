@@ -1,39 +1,494 @@
 {
- "format": "oscr-journals-dossier-1",
+ "format": "oscr-journals-dossier-2",
  "demo": true,
- "paper": {"doi": "10.0000/example.2026.001", "title": "Alpha-band phase predicts visual detection in a large EEG cohort (example)", "journal": "Example Journal of Neuroscience", "published": "2026-10-02", "licence": "cc by"},
+ "paper": {
+  "doi": "10.0000/example.2026.001",
+  "title": "Alpha-band phase predicts visual detection in a large EEG cohort (example)",
+  "journal": "Example Journal of Neuroscience",
+  "published": "2026-10-02",
+  "licence": "cc by"
+ },
  "method": "rules-v3",
- "rules": {"justification_min_words": 8, "assessment_words": [100, 250]},
+ "facts": [
+  {
+   "id": "f01",
+   "setting": "Baseline window",
+   "status": "gap",
+   "words": "The code lines tied to this paragraph set another value.",
+   "paper": {
+    "says": "-0.2, 0 s",
+    "sentence": "Epochs were baseline corrected with the mean of the 200 ms before stimulus onset (-200 to 0 ms)."
+   },
+   "code": {
+    "sets": "-0.5, 0 s",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/epochs.py",
+    "line": 18,
+    "lines": [
+     {
+      "n": 12,
+      "text": "events = mne.find_events(raw, stim_channel='STI 014')"
+     },
+     {
+      "n": 13,
+      "text": "event_id = {'target': 1, 'catch': 2}"
+     },
+     {
+      "n": 14,
+      "text": ""
+     },
+     {
+      "n": 15,
+      "text": "# Epochs around the target, as in the Methods"
+     },
+     {
+      "n": 16,
+      "text": "epochs = mne.Epochs(raw, events, event_id,"
+     },
+     {
+      "n": 17,
+      "text": "                    tmin=-0.2, tmax=0.8,"
+     },
+     {
+      "n": 18,
+      "text": "                    baseline=(-0.5, 0),"
+     },
+     {
+      "n": 19,
+      "text": "                    reject=dict(eeg=100e-6), preload=True)"
+     },
+     {
+      "n": 20,
+      "text": "epochs.save(out / 'sub-%02d-epo.fif' % subject)"
+     }
+    ],
+    "others": []
+   },
+   "method": "rules-v3",
+   "model": "different",
+   "model_words": "The local model confirmed the difference."
+  },
+  {
+   "id": "f02",
+   "setting": "Number of permutations",
+   "status": "not_found",
+   "words": "The machine did not find the paper's value in the code, which sets another value somewhere. The machine often misreads this case.",
+   "paper": {
+    "says": "1000",
+    "sentence": "Significance was assessed with a cluster-based permutation test (1,000 permutations, cluster-forming threshold p < 0.01)."
+   },
+   "code": {
+    "sets": "500",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/stats.py",
+    "line": 88,
+    "lines": [
+     {
+      "n": 84,
+      "text": "X = np.stack([phase_hit - phase_miss for phase_hit, phase_miss in pairs])"
+     },
+     {
+      "n": 85,
+      "text": "# quick look while writing; the paper's test is in stats_final.py"
+     },
+     {
+      "n": 86,
+      "text": "T, clusters, p, _ = mne.stats.permutation_cluster_1samp_test("
+     },
+     {
+      "n": 87,
+      "text": "    X, threshold=t_thresh,"
+     },
+     {
+      "n": 88,
+      "text": "    n_permutations=500, seed=0)"
+     }
+    ],
+    "others": [
+     "1000"
+    ]
+   },
+   "method": "rules-v3",
+   "model": null,
+   "model_words": "The local model has not read it yet."
+  },
+  {
+   "id": "f03",
+   "setting": "High-pass filter",
+   "status": "match",
+   "words": "Same value in the paper and in the code.",
+   "paper": {
+    "says": "0.1 Hz",
+    "sentence": "The continuous EEG was band-pass filtered between 0.1 and 40 Hz (zero-phase FIR filter) and re-referenced to the average."
+   },
+   "code": {
+    "sets": "0.1 Hz",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/preprocess.py",
+    "line": 42,
+    "lines": [
+     {
+      "n": 37,
+      "text": "raw = mne.io.read_raw_brainvision(path, preload=True)"
+     },
+     {
+      "n": 38,
+      "text": "raw.set_montage('standard_1020')"
+     },
+     {
+      "n": 39,
+      "text": "raw.set_eeg_reference('average')"
+     },
+     {
+      "n": 40,
+      "text": ""
+     },
+     {
+      "n": 41,
+      "text": "# Band-pass, zero phase"
+     },
+     {
+      "n": 42,
+      "text": "raw.filter(0.1, 40., fir_design='firwin')"
+     },
+     {
+      "n": 43,
+      "text": "raw.notch_filter(50.)"
+     }
+    ],
+    "others": []
+   },
+   "method": "rules-v3"
+  },
+  {
+   "id": "f04",
+   "setting": "Epoch window",
+   "status": "match",
+   "words": "Same value in the paper and in the code.",
+   "paper": {
+    "says": "-0.2, 0.8 s",
+    "sentence": "Data were segmented into epochs from -200 to 800 ms relative to target onset."
+   },
+   "code": {
+    "sets": "-0.2, 0.8 s",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/epochs.py",
+    "line": 17,
+    "lines": [
+     {
+      "n": 15,
+      "text": "# Epochs around the target, as in the Methods"
+     },
+     {
+      "n": 16,
+      "text": "epochs = mne.Epochs(raw, events, event_id,"
+     },
+     {
+      "n": 17,
+      "text": "                    tmin=-0.2, tmax=0.8,"
+     },
+     {
+      "n": 18,
+      "text": "                    baseline=(-0.5, 0),"
+     },
+     {
+      "n": 19,
+      "text": "                    reject=dict(eeg=100e-6), preload=True)"
+     }
+    ],
+    "others": []
+   },
+   "method": "rules-v3"
+  },
+  {
+   "id": "f05",
+   "setting": "Amplitude rejection threshold",
+   "status": "match",
+   "words": "Same value in the paper and in the code.",
+   "paper": {
+    "says": "100 µV",
+    "sentence": "Epochs in which any EEG channel exceeded ±100 µV were rejected."
+   },
+   "code": {
+    "sets": "100 µV",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/epochs.py",
+    "line": 19,
+    "lines": [
+     {
+      "n": 16,
+      "text": "epochs = mne.Epochs(raw, events, event_id,"
+     },
+     {
+      "n": 17,
+      "text": "                    tmin=-0.2, tmax=0.8,"
+     },
+     {
+      "n": 18,
+      "text": "                    baseline=(-0.5, 0),"
+     },
+     {
+      "n": 19,
+      "text": "                    reject=dict(eeg=100e-6), preload=True)"
+     }
+    ],
+    "others": []
+   },
+   "method": "rules-v3"
+  },
+  {
+   "id": "f06",
+   "setting": "Sampling rate",
+   "status": "missing",
+   "words": "The paper states this setting; the machine found no code that sets it.",
+   "paper": {
+    "says": "500 Hz",
+    "sentence": "EEG was recorded from 64 active electrodes at a sampling rate of 500 Hz (BrainAmp, Brain Products)."
+   },
+   "code": {
+    "sets": "",
+    "repo": "",
+    "path": "",
+    "line": null,
+    "lines": [],
+    "others": []
+   },
+   "method": "rules-v3"
+  },
+  {
+   "id": "f07",
+   "setting": "Line-noise notch filter",
+   "status": "undocumented",
+   "words": "The code applies this setting; the paper never states it.",
+   "paper": {
+    "says": "",
+    "sentence": ""
+   },
+   "code": {
+    "sets": "50 Hz",
+    "repo": "github.com/example-lab/alpha-phase",
+    "path": "analysis/preprocess.py",
+    "line": 43,
+    "lines": [
+     {
+      "n": 41,
+      "text": "# Band-pass, zero phase"
+     },
+     {
+      "n": 42,
+      "text": "raw.filter(0.1, 40., fir_design='firwin')"
+     },
+     {
+      "n": 43,
+      "text": "raw.notch_filter(50.)"
+     },
+     {
+      "n": 44,
+      "text": ""
+     },
+     {
+      "n": 45,
+      "text": "ica = mne.preprocessing.ICA(n_components=20, random_state=1)"
+     }
+    ],
+    "others": []
+   },
+   "method": "rules-v3"
+  }
+ ],
+ "repositories": [
+  {
+   "repo": "github.com/example-lab/alpha-phase",
+   "readme": true,
+   "more": 0,
+   "files": [
+    {
+     "path": "README.md",
+     "language": "Markdown",
+     "lines": 42
+    },
+    {
+     "path": "environment.yml",
+     "language": "YAML",
+     "lines": 18
+    },
+    {
+     "path": "analysis/preprocess.py",
+     "language": "Python",
+     "lines": 96
+    },
+    {
+     "path": "analysis/epochs.py",
+     "language": "Python",
+     "lines": 41
+    },
+    {
+     "path": "analysis/phase.py",
+     "language": "Python",
+     "lines": 133
+    },
+    {
+     "path": "analysis/stats.py",
+     "language": "Python",
+     "lines": 120
+    },
+    {
+     "path": "analysis/stats_final.py",
+     "language": "Python",
+     "lines": 88
+    },
+    {
+     "path": "figures/figure2.py",
+     "language": "Python",
+     "lines": 64
+    },
+    {
+     "path": "figures/figure3.py",
+     "language": "Python",
+     "lines": 71
+    }
+   ]
+  }
+ ],
  "cards": [
-  {"id": "c01", "question": "Does the code do what the paper says for this setting?", "type": "check", "setting": "Baseline window", "unit": "s", "weight": 1,
-   "paper": {"says": "-0.2, 0 s", "sentence": "Epochs were baseline corrected with the mean of the 200 ms before stimulus onset (-200 to 0 ms)."},
-   "code": {"sets": "-0.5, 0 s", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/epochs.py", "line": 18, "others": [],
-    "lines": [{"n": 12, "text": "events = mne.find_events(raw, stim_channel='STI 014')"}, {"n": 13, "text": "event_id = {'target': 1, 'catch': 2}"}, {"n": 14, "text": ""}, {"n": 15, "text": "# Epochs around the target, as in the Methods"}, {"n": 16, "text": "epochs = mne.Epochs(raw, events, event_id,"}, {"n": 17, "text": "                    tmin=-0.2, tmax=0.8,"}, {"n": 18, "text": "                    baseline=(-0.5, 0),"}, {"n": 19, "text": "                    reject=dict(eeg=100e-6), preload=True)"}, {"n": 20, "text": "epochs.save(out / 'sub-%02d-epo.fif' % subject)"}]},
-   "machine": {"verdict": "gap", "words": "The rules read a different value in the code lines tied to this paragraph.", "method": "rules-v3", "model": "different", "model_words": "The local model, reading the same evidence, said the paper and the code differ."}},
-  {"id": "c02", "question": "Does the code do what the paper says for this setting?", "type": "check", "setting": "High-pass filter", "unit": "Hz", "weight": 1,
-   "paper": {"says": "0.1 Hz", "sentence": "The continuous EEG was band-pass filtered between 0.1 and 40 Hz (zero-phase FIR filter) and re-referenced to the average."},
-   "code": {"sets": "0.1 Hz", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/preprocess.py", "line": 42, "others": [],
-    "lines": [{"n": 37, "text": "raw = mne.io.read_raw_brainvision(path, preload=True)"}, {"n": 38, "text": "raw.set_montage('standard_1020')"}, {"n": 39, "text": "raw.set_eeg_reference('average')"}, {"n": 40, "text": ""}, {"n": 41, "text": "# Band-pass, zero phase"}, {"n": 42, "text": "raw.filter(0.1, 40., fir_design='firwin')"}, {"n": 43, "text": "raw.notch_filter(50.)"}]},
-   "machine": {"verdict": "match", "words": "The rules read the same value in the paper and in the code.", "method": "rules-v3"}},
-  {"id": "c03", "question": "The code applies this setting. Does the paper state it anywhere?", "type": "undocumented", "setting": "Line-noise notch filter", "unit": "Hz", "weight": 1,
-   "paper": {"says": "", "sentence": ""},
-   "code": {"sets": "50 Hz", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/preprocess.py", "line": 43, "others": [],
-    "lines": [{"n": 41, "text": "# Band-pass, zero phase"}, {"n": 42, "text": "raw.filter(0.1, 40., fir_design='firwin')"}, {"n": 43, "text": "raw.notch_filter(50.)"}, {"n": 44, "text": ""}, {"n": 45, "text": "ica = mne.preprocessing.ICA(n_components=20, random_state=1)"}]},
-   "machine": {"verdict": "undocumented", "words": "The rules found this setting in the code and no value for it in the paper.", "method": "rules-v3"}},
-  {"id": "c04", "question": "Does the code do what the paper says for this setting?", "type": "check", "setting": "Epoch window", "unit": "s", "weight": 1,
-   "paper": {"says": "-0.2, 0.8 s", "sentence": "Data were segmented into epochs from -200 to 800 ms relative to target onset."},
-   "code": {"sets": "-0.2, 0.8 s", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/epochs.py", "line": 17, "others": [],
-    "lines": [{"n": 15, "text": "# Epochs around the target, as in the Methods"}, {"n": 16, "text": "epochs = mne.Epochs(raw, events, event_id,"}, {"n": 17, "text": "                    tmin=-0.2, tmax=0.8,"}, {"n": 18, "text": "                    baseline=(-0.5, 0),"}, {"n": 19, "text": "                    reject=dict(eeg=100e-6), preload=True)"}]},
-   "machine": {"verdict": "match", "words": "The rules read the same value in the paper and in the code.", "method": "rules-v3"}},
-  {"id": "c05", "question": "Does the code do what the paper says for this setting?", "type": "check", "setting": "Number of permutations", "unit": "count", "weight": 1,
-   "paper": {"says": "1000", "sentence": "Significance was assessed with a cluster-based permutation test (1,000 permutations, cluster-forming threshold p < 0.01)."},
-   "code": {"sets": "500", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/stats.py", "line": 88, "others": ["1000"],
-    "lines": [{"n": 84, "text": "X = np.stack([phase_hit - phase_miss for phase_hit, phase_miss in pairs])"}, {"n": 85, "text": "# quick look while writing; the paper's test is in stats_final.py"}, {"n": 86, "text": "T, clusters, p, _ = mne.stats.permutation_cluster_1samp_test("}, {"n": 87, "text": "    X, threshold=t_thresh,"}, {"n": 88, "text": "    n_permutations=500, seed=0)"}]},
-   "machine": {"verdict": "not_found", "words": "The rules did not find the paper's value anywhere in the code; the code sets another value.", "method": "rules-v3"}},
-  {"id": "c06", "question": "Does the code do what the paper says for this setting?", "type": "check", "setting": "Amplitude rejection threshold", "unit": "uV", "weight": 1,
-   "paper": {"says": "100 µV", "sentence": "Epochs in which any EEG channel exceeded ±100 µV were rejected."},
-   "code": {"sets": "100 µV", "repo": "github.com/example-lab/alpha-phase", "path": "analysis/epochs.py", "line": 19, "others": [],
-    "lines": [{"n": 16, "text": "epochs = mne.Epochs(raw, events, event_id,"}, {"n": 17, "text": "                    tmin=-0.2, tmax=0.8,"}, {"n": 18, "text": "                    baseline=(-0.5, 0),"}, {"n": 19, "text": "                    reject=dict(eeg=100e-6), preload=True)"}]},
-   "machine": {"verdict": "match", "words": "The rules read the same value in the paper and in the code.", "method": "rules-v3"}}
- ]
+  {
+   "id": "c01",
+   "type": "impact",
+   "question": "Can this difference change a result of the paper?",
+   "help": "Read the paper's sentence and the code. Think of the figures and the statistics that depend on this setting.",
+   "weight": 1,
+   "options": [
+    {
+     "value": "no_effect",
+     "label": "No, it changes no result",
+     "points": 1
+    },
+    {
+     "value": "detail",
+     "label": "It changes a detail, not a conclusion",
+     "points": 0.5
+    },
+    {
+     "value": "main_result",
+     "label": "It can change a main result",
+     "points": 0
+    },
+    {
+     "value": "machine_wrong",
+     "label": "There is no real difference: the machine is wrong",
+     "points": null
+    },
+    {
+     "value": "cannot_tell",
+     "label": "I cannot tell",
+     "points": null
+    }
+   ],
+   "fact": "f01",
+   "setting": "Baseline window"
+  },
+  {
+   "id": "c02",
+   "type": "missing",
+   "question": "Is a step of the analysis described in the Methods missing from the repository?",
+   "help": "Open the paper's Methods and the repository's files. The list below is what the machine could not find; it may be incomplete.",
+   "weight": 3,
+   "options": [
+    {
+     "value": "nothing",
+     "label": "Nothing important is missing",
+     "points": 1
+    },
+    {
+     "value": "minor",
+     "label": "A minor step is missing",
+     "points": 0.5
+    },
+    {
+     "value": "main",
+     "label": "A step needed for a main result is missing",
+     "points": 0
+    },
+    {
+     "value": "cannot_tell",
+     "label": "I cannot tell",
+     "points": null
+    }
+   ],
+   "facts": [
+    "f06"
+   ]
+  },
+  {
+   "id": "c03",
+   "type": "method",
+   "question": "Is the statistical test, or the processing, that the code applies right for this design?",
+   "help": "For example: a paired test for repeated measures, a correction for multiple comparisons, the right unit of analysis (trials or participants).",
+   "weight": 3,
+   "options": [
+    {
+     "value": "right",
+     "label": "Yes, it is right for this design",
+     "points": 1
+    },
+    {
+     "value": "doubtful",
+     "label": "It is doubtful",
+     "points": 0.5
+    },
+    {
+     "value": "wrong",
+     "label": "No, it is not right",
+     "points": 0
+    },
+    {
+     "value": "cannot_tell",
+     "label": "I cannot tell",
+     "points": null
+    }
+   ],
+   "paragraphs": [
+    {
+     "section": "Methods › Statistical analysis",
+     "text": "Phase at target onset was compared between detected and missed targets within each participant. Differences across the 120 participants were tested with a cluster-based permutation test over channels and frequencies (1,000 permutations, cluster-forming threshold p < 0.01, two-tailed), controlling the family-wise error rate at 0.05."
+    }
+   ]
+  },
+  {
+   "id": "c04",
+   "type": "reproducible",
+   "question": "Could a researcher of your field redo the main analysis from this repository?",
+   "help": "Look at the README, how to get the data, the order of the scripts and what they need.",
+   "weight": 3,
+   "options": [
+    {
+     "value": "easily",
+     "label": "Yes, easily",
+     "points": 1
+    },
+    {
+     "value": "with_effort",
+     "label": "Yes, with much effort or guessing",
+     "points": 0.5
+    },
+    {
+     "value": "no",
+     "label": "No",
+     "points": 0
+    },
+    {
+     "value": "cannot_tell",
+     "label": "I cannot tell",
+     "points": null
+    }
+   ]
+  }
+ ],
+ "rules": {
+  "justification_min_words": 15,
+  "assessment_words": [
+   100,
+   250
+  ]
+ }
 }

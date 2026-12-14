@@ -1,34 +1,32 @@
-"""OSCR Journals, phase 3: the review dossier of one paper, the cards a human reviewer answers.
+"""OSCR Journals, phase 3: the review dossier of one paper, what the machine checked and the questions a
+human reviewer answers.
 
-`oscr findings dossier --doi D --out dossier.json` turns the paper's findings (oscr/findings.py) into
-cards for the structured review page (journals/ui, `review.html`). One card asks one question about one
-setting: does the code do what the paper says? It shows the paper's own sentence and the code's lines
-around the line the rules read, and it keeps the machine's reading (the rules' verdict and, when there is
-one, the local model's) for the page to show AFTER the reviewer has answered, never before.
+`oscr findings dossier --doi D --out dossier.json` turns the paper's findings (oscr/findings.py) into:
 
-What goes on cards, in this order of need:
-- every gap of an aligned pair (the code lines tied to the paragraph set another value);
-- every value of the paper the code never sets, when the code sets another value of that kind;
-- up to MAX_MATCHES matches (the reviewer confirms what the machine found equal);
-- up to MAX_UNDOCUMENTED settings the code applies and the paper never states.
-At most MAX_CARDS, then shuffled with a seed drawn from the paper (the order says nothing of the verdicts).
+- **facts**: what the machine checked by itself. Comparing a value of the paper with a value of the code is
+  the machine's work (the rules propose, the local model confirms, oscr/secondread.py); no human is asked to
+  do it again. Each fact carries its evidence (the paper's own sentence, the code's lines around the line the
+  rules read) and the reviewer may mark it "the machine is wrong here", with a reason.
+- **cards**: the questions that need a researcher's judgement, never a check of numbers (the owner's
+  decision of 2026-12-14: "ce n'est pas le genre de questions qu'on donne à un humain"):
+  1. `impact`, one per difference inside an aligned pair that the local model did not rule out: can it
+     change a result?
+  2. `missing`: is a step of the analysis the Methods describe missing from the repository?
+  3. `method`: is the statistical test or the processing the code applies right for this design?
+  4. `reproducible`: could a researcher of the field redo the main analysis from this repository?
+  Every card has its answers and their points (POINTS), the same on the page and here.
 
-Control cards (the reviewer's honesty and attention, plan part 5): findings of other papers whose true
-answer was labelled by hand, mixed in like the others. The page shows them as ordinary cards; the key
-(which cards are controls, and their true answer) is written to a separate file, never to the dossier
-the reviewer's browser receives.
+The score (score()): a match the machine found is worth its point; each card is worth its weight times the
+points of the answer; "I cannot tell" lowers the coverage, never the score.
 
-Private by construction: the dossier holds sentences of the paper and lines of the authors' code for the
-reviewers only. A published report shows the paper's words only under an open licence (decision D1).
-Every email address is masked (the owner's rule). Reads the findings file and the harvester's database
-read-only; never runs any code (D00-11).
+Private by construction: the dossier holds sentences and paragraphs of the paper and lines of the authors'
+code, for the reviewers only. A published report shows the paper's words only under an open licence
+(decision D1). Every email address is masked (the owner's rule). Reads the findings file and the harvester's
+database read-only; never runs any code (D00-11).
 """
 from __future__ import annotations
 
-import csv
-import hashlib
 import json
-import random
 import re
 import sqlite3
 from pathlib import Path
@@ -36,11 +34,11 @@ from pathlib import Path
 from . import findings, secondread
 from .catalog import mask_emails
 
-FORMAT = "oscr-journals-dossier-1"
-MAX_CARDS = 30
-MAX_MATCHES = 8
-MAX_UNDOCUMENTED = 3
-MAX_CONTROLS = 2
+FORMAT = "oscr-journals-dossier-2"
+MAX_MATCHES = 12
+MAX_UNDOCUMENTED = 6
+MAX_IMPACT = 12
+MAX_FILES = 200
 AROUND = 8  # code lines shown on each side of the line the rules read
 
 SETTING = {
@@ -58,22 +56,64 @@ SETTING = {
 }
 UNIT_WORDS = {"Hz": "Hz", "s": "s", "count": "", "p": "", "uV": "µV"}
 
-QUESTIONS = {
-    "check": "Does the code do what the paper says for this setting?",
-    "undocumented": "The code applies this setting. Does the paper state it anywhere?",
-}
-
-MACHINE_WORDS = {
-    "match": "The rules read the same value in the paper and in the code.",
-    "gap": "The rules read a different value in the code lines tied to this paragraph.",
-    "not_found": "The rules did not find the paper's value anywhere in the code; the code sets another value.",
-    "undocumented": "The rules found this setting in the code and no value for it in the paper.",
+FACT_WORDS = {
+    "match": "Same value in the paper and in the code.",
+    "gap": "The code lines tied to this paragraph set another value.",
+    "not_found": "The machine did not find the paper's value in the code, which sets another value somewhere. "
+                 "The machine often misreads this case.",
+    "missing": "The paper states this setting; the machine found no code that sets it.",
+    "undocumented": "The code applies this setting; the paper never states it.",
 }
 MODEL_WORDS = {
-    "same": "The local model, reading the same evidence, said the paper and the code agree.",
-    "different": "The local model, reading the same evidence, said the paper and the code differ.",
-    "cannot_tell": "The local model could not tell from this evidence.",
+    "different": "The local model confirmed the difference.",
+    "same": "The local model found no difference: the rules were probably wrong.",
+    "cannot_tell": "The local model could not tell.",
+    "invalid": "The local model's answer did not hold up: not counted.",
+    "no_context": "The local model had too little context to read it.",
+    None: "The local model has not read it yet.",
 }
+
+# The questions, their answers, and the points of each answer (None: "I cannot tell", out of the score).
+CARDS = {
+    "impact": {
+        "weight": 1,
+        "question": "Can this difference change a result of the paper?",
+        "help": "Read the paper's sentence and the code. Think of the figures and the statistics that depend on "
+                "this setting.",
+        "options": [("no_effect", "No, it changes no result", 1), ("detail", "It changes a detail, not a conclusion", 0.5),
+                    ("main_result", "It can change a main result", 0), ("machine_wrong", "There is no real difference: the machine is wrong", None),
+                    ("cannot_tell", "I cannot tell", None)],
+    },
+    "missing": {
+        "weight": 3,
+        "question": "Is a step of the analysis described in the Methods missing from the repository?",
+        "help": "Open the paper's Methods and the repository's files. The list below is what the machine could not "
+                "find; it may be incomplete.",
+        "options": [("nothing", "Nothing important is missing", 1), ("minor", "A minor step is missing", 0.5),
+                    ("main", "A step needed for a main result is missing", 0), ("cannot_tell", "I cannot tell", None)],
+    },
+    "method": {
+        "weight": 3,
+        "question": "Is the statistical test, or the processing, that the code applies right for this design?",
+        "help": "For example: a paired test for repeated measures, a correction for multiple comparisons, the right "
+                "unit of analysis (trials or participants).",
+        "options": [("right", "Yes, it is right for this design", 1), ("doubtful", "It is doubtful", 0.5),
+                    ("wrong", "No, it is not right", 0), ("cannot_tell", "I cannot tell", None)],
+    },
+    "reproducible": {
+        "weight": 3,
+        "question": "Could a researcher of your field redo the main analysis from this repository?",
+        "help": "Look at the README, how to get the data, the order of the scripts and what they need.",
+        "options": [("easily", "Yes, easily", 1), ("with_effort", "Yes, with much effort or guessing", 0.5),
+                    ("no", "No", 0), ("cannot_tell", "I cannot tell", None)],
+    },
+}
+_STATS = re.compile(r"\b(?:t-?tests?|anovas?|permutation|cluster-based|wilcoxon|mann-whitney|regression|mixed[- ]effects?"
+                    r"|bonferroni|fdr|false discovery|holm|multiple comparisons?|correlat\w+|chi-square|bayes\w*"
+                    r"|significan\w+|p\s*[<=>]|alpha\s*=)", re.I)
+_METHODS = re.compile(r"method|statist|analys|procedure", re.I)
+_RESULTS = re.compile(r"^\s*(?:results?|discussion|conclusion)", re.I)
+_README = re.compile(r"(?:^|/)readme(?:\.\w+)?$", re.I)
 
 
 def _sentence(paragraph: str, phrase: str) -> str:
@@ -101,160 +141,181 @@ def _code_lines(text: str | None, line: int | None) -> tuple[list[dict], int | N
     return [{"n": n, "text": mask_emails(s)} for n, s in rows], line
 
 
-def _card(f: sqlite3.Row, paragraphs: dict[int, str], files: dict[tuple[str, str], str],
+def _status(f: sqlite3.Row) -> str:
+    if f["verdict"] == "not_found" and not f["code_value"]:
+        return "missing"
+    return f["verdict"]
+
+
+def _fact(f: sqlite3.Row, paragraphs: dict[int, str], files: dict[tuple[str, str], str],
           model: dict[int, str]) -> dict:
     lines, at = _code_lines(files.get((f["repo"], f["path"])), f["line"])
-    kind = "undocumented" if f["verdict"] == "undocumented" else "check"
-    paper_text = mask_emails(_sentence(paragraphs.get(f["paragraph"], ""), f["paper_phrase"])) if f["paper_phrase"] else ""
-    machine = {"verdict": f["verdict"], "words": MACHINE_WORDS[f["verdict"]], "method": f["method"]}
-    if model.get(f["id"]) in MODEL_WORDS:
-        machine["model"] = model[f["id"]]
-        machine["model_words"] = MODEL_WORDS[model[f["id"]]]
-    return {
-        "id": "",  # given after the shuffle, so an id says nothing of the order the rules wrote them in
+    status = _status(f)
+    sentence = mask_emails(_sentence(paragraphs.get(f["paragraph"], ""), f["paper_phrase"])) if f["paper_phrase"] else ""
+    fact = {
+        "id": "",
         "finding": f["id"],
-        "question": QUESTIONS[kind],
-        "type": kind,
         "setting": SETTING[f["kind"]],
-        "unit": f["unit"],
-        "weight": 1,
-        "paper": {"says": _value(f["paper_value"], f["unit"]), "sentence": paper_text},
-        "code": {"sets": _value(f["code_value"], f["unit"]), "repo": f["repo"], "path": f["path"],
+        "status": status,
+        "words": FACT_WORDS[status],
+        "paper": {"says": _value(f["paper_value"], f["unit"]), "sentence": sentence},
+        "code": {"sets": _value(f["code_value"], f["unit"]), "repo": f["repo"] or "", "path": f["path"] or "",
                  "line": at, "lines": lines,
                  "others": [_value(v, f["unit"]) for v in json.loads(f["other_values"] or "[]")]},
-        "machine": machine,
+        "method": f["method"],
     }
+    if status in ("gap", "not_found"):
+        fact["model"] = model.get(f["id"])
+        fact["model_words"] = MODEL_WORDS.get(fact["model"], MODEL_WORDS[None])
+    return fact
 
 
 def _rows(out: sqlite3.Connection, doi: str) -> list[sqlite3.Row]:
     return out.execute("SELECT * FROM finding WHERE lower(doi) = lower(?) ORDER BY id", (doi,)).fetchall()
 
 
-def select(rows: list[sqlite3.Row]) -> list[sqlite3.Row]:
-    """The findings worth a reviewer's time, most needed first, within MAX_CARDS."""
-    gaps = [r for r in rows if r["verdict"] == "gap"]
-    missing = [r for r in rows if r["verdict"] == "not_found" and r["code_value"]]
-    matches = [r for r in rows if r["verdict"] == "match"]
-    undocumented = [r for r in rows if r["verdict"] == "undocumented"]
+def select(rows: list[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
+    """The findings the dossier shows, by what they say, each question asked once."""
     seen: set[tuple] = set()
 
     def fresh(rs: list[sqlite3.Row]) -> list[sqlite3.Row]:
-        # One card per question: the same values of the same setting in the same file are asked once.
+        # The same values of the same setting are shown once (a pair's gap is often the paper's too).
         kept = []
         for r in rs:
-            k = (r["kind"], r["paper_value"], r["code_value"], r["path"], r["line"])
+            k = (r["kind"], r["paper_value"], r["code_value"])
             if k not in seen:
                 seen.add(k)
                 kept.append(r)
         return kept
 
-    chosen = fresh(gaps) + fresh(missing)
-    chosen += fresh(matches)[:MAX_MATCHES] + fresh(undocumented)[:MAX_UNDOCUMENTED]
-    return chosen[:MAX_CARDS]
+    by = {s: [r for r in rows if _status(r) == s] for s in ("gap", "not_found", "match", "missing", "undocumented")}
+    return {
+        "differences": fresh(by["gap"]) + fresh(by["not_found"]),
+        "matches": fresh(by["match"])[:MAX_MATCHES],
+        "missing": fresh(by["missing"]),
+        "undocumented": fresh(by["undocumented"])[:MAX_UNDOCUMENTED],
+    }
 
 
 def _model_answers(out: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
     if not ids or not findings._has_table(out, "second_read"):
         return {}
+    # Several models may have read a finding (the nightly comparison): the default model's answer wins, then
+    # the latest of the others.
     marks = ",".join("?" * len(ids))
     return {r["finding_id"]: r["verdict"] for r in out.execute(
-        f"SELECT finding_id, verdict FROM second_read WHERE finding_id IN ({marks}) ORDER BY at", ids)}
+        f"SELECT finding_id, verdict FROM second_read WHERE finding_id IN ({marks}) "
+        "ORDER BY (model = ?), at", [*ids, secondread.DEFAULT_MODEL])}
 
 
-def _context(source: sqlite3.Connection, cache: Path | str, article_id: str) -> tuple[dict, dict, sqlite3.Row | None]:
+def _context(source: sqlite3.Connection, cache: Path | str, article_id: str):
     a = source.execute("SELECT id, doi, title, journal, published, license, fulltext_id, pmcid FROM article "
                        "WHERE id = ?", (article_id,)).fetchone()
     xml = findings.cached_fulltext(cache, a) if a else None
-    paragraphs = {p.index: p.text for p in findings.paragraphs(xml)} if xml else {}
+    paras = findings.paragraphs(xml) if xml else []
     files = {(d["repo"], d["path"]): d["text"] for d in findings.code_files(source, article_id)}
-    return paragraphs, files, a
+    return paras, files, a
 
 
-def controls(labelled: Path | str | None, out: sqlite3.Connection, source: sqlite3.Connection,
-             cache: Path | str, exclude_doi: str, n: int = MAX_CONTROLS, seed: int = 0) -> list[tuple[dict, str]]:
-    """Cards of other papers whose true answer was labelled by hand, with that answer (yes or no)."""
-    if not labelled or not Path(labelled).is_file():
-        return []
-    picks = []
-    with Path(labelled).open(newline="", encoding="utf-8") as fh:
-        for r in csv.DictReader(fh):
-            label = (r.get("label") or "").strip().lower()
-            if label not in ("right", "wrong") or r["doi"].lower() == exclude_doi.lower():
-                continue
-            if r["verdict"] not in ("match", "gap"):
-                continue
-            # A right match and a wrong gap both mean: the code does what the paper says.
-            truth = "yes" if (r["verdict"] == "match") == (label == "right") else "no"
-            picks.append((int(r["finding"]), truth))
-    random.Random(seed).shuffle(picks)
-    cards = []
-    for fid, truth in picks:
-        f = out.execute("SELECT * FROM finding WHERE id = ?", (fid,)).fetchone()
-        if f is None or not f["line"]:
-            continue
-        paragraphs, files, _ = _context(source, cache, f["article_id"])
-        card = _card(f, paragraphs, files, {})
-        if card["code"]["lines"] and card["paper"]["sentence"]:
-            cards.append((card, truth))
-        if len(cards) >= n:
-            break
-    return cards
+def _repository(source: sqlite3.Connection, article_id: str) -> list[dict]:
+    """Every file of the paper's code repositories (path, language, lines), for the reviewer to look over."""
+    rows = source.execute(
+        "SELECT DISTINCT f.repo, f.path, f.language, f.kind, f.lines FROM file f JOIN link l ON l.repo = f.repo "
+        "WHERE l.article_id = ? AND l.role = 'code' ORDER BY f.repo, f.path", (article_id,)).fetchall()
+    repos: dict[str, dict] = {}
+    for r in rows:
+        repo = repos.setdefault(r["repo"], {"repo": r["repo"], "files": [], "more": 0, "readme": False})
+        if _README.search(r["path"]):
+            repo["readme"] = True
+        if len(repo["files"]) < MAX_FILES:
+            repo["files"].append({"path": r["path"], "language": r["language"] or "", "lines": r["lines"]})
+        else:
+            repo["more"] += 1
+    return list(repos.values())
 
 
-def build(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, doi: str,
-          labelled: Path | str | None = None) -> tuple[dict, dict]:
-    """The dossier the reviewer's page receives, and its key (control cards and their answers), kept apart."""
+def _stats_paragraphs(paras: list, n: int = 2) -> list[dict]:
+    """The paragraphs of the paper that say most about its statistics."""
+    scored = []
+    for p in paras:
+        hits = len(_STATS.findall(p.text))
+        if hits >= 2:
+            # The Methods describe the tests; the Results only report them.
+            where = 0 if _METHODS.search(p.section or "") else 1 if not _RESULTS.search(p.section or "") else 2
+            scored.append((where, -hits, p.index, p))
+    scored.sort(key=lambda t: t[:3])
+    return [{"section": p.section, "text": mask_emails(p.text)} for *_, p in sorted(scored[:n], key=lambda t: t[2])]
+
+
+def _card(kind: str, **context) -> dict:
+    c = CARDS[kind]
+    return {"id": "", "type": kind, "question": c["question"], "help": c["help"], "weight": c["weight"],
+            "options": [{"value": v, "label": label, "points": pts} for v, label, pts in c["options"]], **context}
+
+
+def build(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, doi: str) -> tuple[dict, dict]:
+    """The dossier the reviewer's page receives, and its key (which finding is behind each fact), kept apart."""
     rows = _rows(out, doi)
     if not rows:
         raise ValueError(f"{doi}: no finding (run `oscr findings run --doi {doi}` first)")
     chosen = select(rows)
-    paragraphs, files, a = _context(source, cache, rows[0]["article_id"])
-    model = _model_answers(out, [r["id"] for r in chosen])
-    cards = [_card(r, paragraphs, files, model) for r in chosen]
-    # A control card keeps the machine's own reading, like any card: nothing on the page tells it apart.
-    ctrl = controls(labelled, out, source, cache, doi)
-    all_cards = cards + [c for c, _ in ctrl]
-    seed = int(hashlib.sha256(doi.lower().encode()).hexdigest()[:8], 16)
-    random.Random(seed).shuffle(all_cards)
-    for n, c in enumerate(all_cards, 1):
+    paras, files, a = _context(source, cache, rows[0]["article_id"])
+    text_of = {p.index: p.text for p in paras}
+    model = _model_answers(out, [r["id"] for r in chosen["differences"]])
+    facts = []
+    for group in ("differences", "matches", "missing", "undocumented"):
+        facts += [_fact(r, text_of, files, model) for r in chosen[group]]
+    for n, f in enumerate(facts, 1):
+        f["id"] = f"f{n:02d}"
+
+    cards = []
+    # Only a difference inside an aligned pair is asked about (the code lines tied to the paragraph), and not
+    # when the local model said there was none: a value merely missing from the whole code is too often a
+    # misreading of the rules (rules-v2 check on 60 unseen papers: 0 of 25 right), it stays a fact.
+    for f in facts:
+        if f["status"] == "gap" and f.get("model") not in ("same", "invalid") and \
+                sum(c["type"] == "impact" for c in cards) < MAX_IMPACT:
+            cards.append(_card("impact", fact=f["id"], setting=f["setting"]))
+    cards.append(_card("missing", facts=[f["id"] for f in facts if f["status"] == "missing"]))
+    cards.append(_card("method", paragraphs=_stats_paragraphs(paras)))
+    cards.append(_card("reproducible"))
+    for n, c in enumerate(cards, 1):
         c["id"] = f"c{n:02d}"
-    key = {"format": FORMAT + "-key", "doi": doi,
-           "controls": {c["id"]: truth for c, truth in ctrl},
-           "findings": {c["id"]: c["finding"] for c in all_cards}}
-    for c in all_cards:
-        del c["finding"]  # the reviewer's page never learns which finding, or which card is a control
+
+    key = {"format": FORMAT + "-key", "doi": doi, "facts": {f["id"]: f["finding"] for f in facts}}
+    for f in facts:
+        del f["finding"]  # the reviewer's page never needs the machine's row numbers
     dossier = {
         "format": FORMAT,
         "paper": {"doi": doi, "title": a["title"] if a else "", "journal": a["journal"] if a else "",
                   "published": a["published"] if a else "", "licence": a["license"] if a else ""},
         "method": findings.METHOD,
-        "cards": all_cards,
-        "rules": {"justification_min_words": 8, "assessment_words": [100, 250]},
+        "facts": facts,
+        "repositories": _repository(source, rows[0]["article_id"]),
+        "cards": cards,
+        "rules": {"justification_min_words": 15, "assessment_words": [100, 250]},
     }
     return dossier, key
 
 
-def score(dossier: dict, answers: dict[str, str], key: dict | None = None) -> dict:
-    """The reviewer's score for the paper: the weighted share of checked settings where the code does what
-    the paper says (cards answered yes or no; "cannot tell" lowers the coverage, never the score).
-    With the key, the control cards (findings of other papers) are left out, as the editor does; the
-    reviewer's page has no key and counts every card."""
-    controls = set((key or {}).get("controls", {}))
-    yes = no = total = 0.0
+def score(dossier: dict, answers: dict[str, str]) -> dict:
+    """The paper's score from one reviewer's answers, out of 100: each match the machine found is worth 1 point;
+    each card its weight times the points of the answer. "I cannot tell" (and "the machine is wrong") are out
+    of the score and lower the coverage. The page computes the same (journals/ui/review.js score())."""
+    matches = sum(1 for f in dossier["facts"] if f["status"] == "match")
+    earned, possible, judged, total = float(matches), float(matches), 0.0, 0.0
     for c in dossier["cards"]:
-        if c["type"] != "check" or c["id"] in controls:
-            continue
-        w = c.get("weight", 1)
+        w = c["weight"]
         total += w
+        points = {o["value"]: o["points"] for o in c["options"]}
         a = answers.get(c["id"])
-        if a == "yes":
-            yes += w
-        elif a == "no":
-            no += w
-    judged = yes + no
-    return {"score": round(100 * yes / judged) if judged else None,
+        if a in points and points[a] is not None:
+            earned += w * points[a]
+            possible += w
+            judged += w
+    return {"score": round(100 * earned / possible) if possible else None,
             "coverage": round(100 * judged / total) if total else None,
-            "checked": int(judged), "of": int(total)}
+            "matches": matches, "judged": judged, "of": total}
 
 
 def write(dossier: dict, key: dict, out_path: Path | str) -> tuple[Path, Path]:
@@ -264,15 +325,3 @@ def write(dossier: dict, key: dict, out_path: Path | str) -> tuple[Path, Path]:
     k = p.with_name(re.sub(r"\.json$", "", p.name) + ".key.json")
     k.write_text(json.dumps(key, ensure_ascii=False, indent=1), encoding="utf-8")
     return p, k
-
-
-def controls_passed(key: dict, answers: dict[str, str]) -> dict:
-    """How the reviewer did on the control cards: answered right, answered wrong, and "cannot tell"."""
-    right = wrong = unsure = 0
-    for cid, truth in key.get("controls", {}).items():
-        a = answers.get(cid)
-        if a in ("yes", "no"):
-            right, wrong = (right + 1, wrong) if a == truth else (right, wrong + 1)
-        else:
-            unsure += 1
-    return {"right": right, "wrong": wrong, "cannot_tell": unsure}

@@ -43,23 +43,40 @@ banner saying that every paper, name and number on them is invented.
 
 ## The structured review page (phase 3)
 
-`review.html` shows one paper's dossier, one card at a time. A card asks one question about one setting
-(a filter, an epoch window, a threshold): the paper's own sentence on one side, the code's lines around the
-line the rules read on the other. The reviewer answers yes, no or "I cannot tell", and writes why (at least
-`rules.justification_min_words` words). Only then the page shows what the machine read (the rules' verdict,
-the values, the local model's answer); the first answer stays as it was, and a second thought is written
-apart. The time on each card is counted while it is on screen. Everything is saved in the browser
-(`localStorage`) until the end: the score from the answers, a signed assessment (`rules.assessment_words`),
-the problems the machine missed, the honour code, and a review file (`oscr-journals-review-1`) to download.
+The owner's decision (2026-12-14): **comparing a value of the paper with a value of the code is the
+machine's work, never a question for a human** ("un LLM peut le vérifier en une seconde, ce n'est pas le genre
+de questions qu'on donne à un humain"). The rules propose, the local model confirms (`oscr/secondread.py`).
+The human gives what only a researcher can give.
+
+`review.html` shows one paper's dossier (`oscr findings dossier`, format `oscr-journals-dossier-2`):
+
+1. **What the machine checked**: every fact (differences, values not found, matches, settings the paper states
+   and the code never sets, settings the code applies and the paper never states), each with its evidence
+   (the paper's own sentence, the code's lines). The reviewer may mark any fact "the machine is wrong here",
+   with a reason. Nobody is asked to redo the comparison.
+2. **Your judgement**: four kinds of questions, one at a time, each with its answers and a written
+   justification (at least `rules.justification_min_words` words):
+   - `impact`, one per difference inside an aligned pair that the local model did not rule out: can it
+     change a result of the paper? (no / a detail / a main result / the machine is wrong / cannot tell);
+   - `missing`: is a step of the analysis described in the Methods missing from the repository?
+   - `method`: is the statistical test or the processing right for this design? (the paper's statistics
+     paragraphs are shown);
+   - `reproducible`: could a researcher of the field redo the main analysis from this repository? (the
+     repository's files are listed, with its README or its absence).
+   A value missing from the whole code stays a fact and is not asked about: the rules too often misread it
+   (rules-v2 check on 60 unseen papers: 0 of 25 right).
+3. **The end**: the score, a signed assessment (`rules.assessment_words`), the problems the machine missed,
+   the reviewer's name, the honour code, and a review file (`oscr-journals-review-2`) to download.
+
+The score (`dossier.score`, the same in `review.js`): each match the machine found is worth 1 point; each
+question its weight (1 for `impact`, 3 for the three questions about the whole paper) times the points of
+the answer (1, 0.5 or 0). "I cannot tell" and "the machine is wrong" are out of the score and lower the
+coverage. The time on each question is kept; everything is saved in the browser (`localStorage`).
 
 - The dossier comes from `?dossier=<address on the same site>`, from a file the reviewer opens, or, with
   neither, the invented example `demo-dossier.json` (marked as invented on the page).
 - The script writes every text of the dossier as text, never as markup, asks for nothing but the dossier,
   and opens no browser dialog.
-- **Limit of the static pilot**: the dossier file holds the machine's reading, so a reviewer who reads the
-  file could see it before answering. The honour code covers the pilot; the served version (its own
-  Worker and database) will send the machine's reading of a card only after its answer is recorded.
-- **Control cards** come from other papers (hand-labelled findings): a careful reader may notice another
-  file path. Controls drawn from the same paper, once earlier reviews have settled them, will close this.
-- The score on the page counts every card; the editor's score (`dossier.score(d, answers, key)`) leaves
-  the control cards out, and `dossier.controls_passed` says how the reviewer did on them.
+- Hidden control cards (plan part 5) are left out of this version: a question of judgement has no single
+  true answer known in advance. Quality comes from two independent reviewers and their agreement, and from
+  the facts they mark wrong, which the editor reads.

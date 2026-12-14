@@ -582,7 +582,6 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--now", action="store_true", help="second-read: run outside 01:00-07:00 (D6), for a test")
     fd.add_argument("--sample-only", action="store_true", help="second-read: only the findings of --csv")
     fd.add_argument("--out", default="", help="dossier: the file the review dossier is written to (its key beside it)")
-    fd.add_argument("--controls", default="", help="dossier: a hand-labelled sample, for the control cards")
     fd.add_argument("--nightly-lock", default="data/state/nightly.lock",
                     help="second-read: never while this file exists (the nightly publication runs)")
 

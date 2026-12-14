@@ -94,20 +94,24 @@ const report = R('eds-c-hero-basic', { bgColor: 'oscr-hero',
 fs.writeFileSync(path.join(OUT, 'report.html'), page('Code review report (demonstration)', report));
 
 
-// The structured review page (phase 3): the reviewer answers the cards of one paper's dossier.
-// Elements' own form components (fieldset, radios, textarea, checkbox, hint, error message, buttons, status
-// message); review.js fills them, one card at a time. A real dossier comes from `oscr findings dossier`.
-const radio = (v) => ({ template: 'eds-c-radio', inputId: 'answer-' + v, name: 'answer', value: v,
-  label: { text: v, cssClass: 'eds-c-radio__label', emptySuffix: true } });
+// The structured review page (phase 3). Part 1: what the machine checked (every value of the paper against the
+// code, with its evidence; the reviewer may mark it wrong). Part 2: the questions that need a researcher's
+// judgement, one at a time. Part 3: the score, the signed assessment, the review file. Elements' own form
+// components (fieldset, radio, textarea, checkbox, hint, error message, buttons, status message); review.js
+// fills them. A real dossier comes from `oscr findings dossier`.
 const errorBox = (id) => `<div id="${id}" hidden>` + R('eds-c-error-message', { errorInputId: id, icon: '#eds-i-warning-filled-medium', text: 'ERRTEXT' })
   .replace('ERRTEXT', `<span id="${id}-text"></span>`) + '</div>';
 const button = (text, opts = {}) => R('eds-c-button', Object.assign({ text, template: 'eds-c-buttonPlain' }, opts));
 const demoDossier = fs.readFileSync(path.join(__dirname, 'demo-dossier.json'), 'utf8');
 JSON.parse(demoDossier); // a broken example stops the build
+const templates = '<template id="radio-template">' + R('eds-c-radio', { inputId: 'answer-x', name: 'answer', value: 'x',
+    label: { text: 'x', cssClass: 'eds-c-radio__label', emptySuffix: true } }) + '</template>'
+  + '<template id="flag-template">' + R('eds-c-checkbox', { inputId: 'wrong-x', name: 'wrong', value: 'yes',
+    label: { text: 'The machine is wrong here', cssClass: 'eds-c-checkbox__label', emptySuffix: true } }) + '</template>';
 const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
   breadcrumbs: { contrast: true, icon: '#eds-i-chevron-right-small', breadcrumbs: [{ name: NAME, url: 'index.html', position: '1' }, { name: 'Structured review', url: '#', position: '2' }] },
   title: { headingLevel: '1', text: 'Structured review' },
-  subtitle: 'One card at a time: read what the paper says and what the code does, answer, and say why in your own words. You see what the machine read only after your answer is recorded.' })
+  subtitle: 'The machine has compared every value of the paper with the code. You judge what needs a researcher: whether a difference changes a result, whether a step is missing, whether the method is right, whether the analysis can be redone.' })
  + `<div class="u-container">
 <div id="demo-banner" class="review-demo" hidden>This dossier is an example: the paper, the code and the findings are invented.</div>
 <div id="load-error" hidden>` + R('eds-c-status-message', { type: 'error', ariaLabel: 'error', svgTitle: 'Error', iconURL: '#eds-i-warning-filled-medium', id: 'load-error-text', message: '' }) + `</div>
@@ -115,26 +119,23 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
 <p id="paper-meta" class="review-hint"></p><p><a id="paper-link" href="#" rel="noopener">Open the paper</a>
 <span class="review-open"> or <label for="open-file" class="review-file">open another dossier file</label><input id="open-file" type="file" accept=".json,application/json" class="u-visually-hidden"></span></p></div>
 <div id="review" class="review-layout" hidden><div>
+<section class="review-part"><h2 class="section-title">1. What the machine checked</h2>
+<p>The machine read the values the paper states (filters, epochs, baseline, ICA, statistics thresholds) and looked for them in the code. You do not redo this work. Open a line to see its evidence, and mark it when the machine is wrong.</p>
+<div id="facts"></div></section>
+<section class="review-part"><h2 class="section-title">2. Your judgement</h2>
 <form id="card-form" class="review-card" novalidate>
-<p id="card-count" class="review-kicker"></p><h2 id="card-setting" class="review-setting"></h2><p id="card-question" class="review-question"></p>
-<div class="review-compare"><section class="review-pane"><h3>The paper says</h3><div id="paper-side"></div></section>
-<section class="review-pane"><h3>The code does</h3><div id="code-side"></div></section></div>
-` + R('eds-c-fieldset', { legend: 'Your answer', inputs: ['yes', 'no', 'cannot_tell'].map(radio) })
- + R('eds-c-textarea', { inputId: 'justification', name: 'justification', rows: 4, emptySuffix: true,
-    label: { text: 'Why? Say what you read in the paper and in the code', emptySuffix: true },
+<p id="card-count" class="review-kicker" tabindex="-1"></p><h3 id="card-question" class="review-setting"></h3><p id="card-help" class="review-question"></p>
+<div id="card-context" class="review-context"></div>
+` + R('eds-c-fieldset', { legend: 'Your answer', inputs: [] }).replace('<div class="eds-l-stack"', '<div id="options" class="eds-l-stack"')
+ + R('eds-c-textarea', { inputId: 'justification', name: 'justification', rows: 5, emptySuffix: true,
+    label: { text: 'Why? Say what you looked at and what you conclude', emptySuffix: true },
     hint: { hintText: 'At least MIN words, in your own words. This is part of your signed review.' } })
     .replace('MIN words', '<span id="min-words"></span> words')
  + `<p id="justification-count" class="review-hint" aria-live="polite"></p>` + errorBox('answer-error')
- + `<div class="eds-l-cluster review-buttons">` + button('Record my answer', { type: 'submit', id: 'record' }) + `</div></form>
-<div id="machine" class="review-machine" hidden><h3 id="machine-title" tabindex="-1">What the machine read</h3>`
- + R('eds-c-status-message', { type: 'info', ariaLabel: 'machine', svgTitle: 'Information', iconURL: '#eds-i-info-filled-medium', id: 'machine-text', message: '' })
- + `<p id="machine-yours" class="review-hint"></p>`
- + R('eds-c-textarea', { inputId: 'after', name: 'after', rows: 2, label: { text: 'After seeing this, a second thought?' },
-    hint: { hintText: 'Your first answer stays recorded as it is. Say here if the machine\'s reading changes your view, and why.' } })
- + `</div>
-<div class="eds-l-cluster review-buttons">` + button('Previous card', { type: 'button', id: 'prev', variant: 'secondary' }) + button('Next card', { type: 'button', id: 'next', variant: 'secondary' }) + `</div>
+ + `<div class="eds-l-cluster review-buttons">` + button('Record my answer', { type: 'submit', id: 'record' }) + `<p id="recorded" class="review-recorded" hidden></p></div></form>
+<div class="eds-l-cluster review-buttons">` + button('Previous question', { type: 'button', id: 'prev', variant: 'secondary' }) + button('Next question', { type: 'button', id: 'next', variant: 'secondary' }) + `</div></section>
 <p id="end-locked" class="review-hint"></p>
-<form id="end-form" class="review-end" novalidate hidden><h2 class="section-title">The end of your review</h2>
+<form id="end-form" class="review-end" novalidate hidden><h2 class="section-title">3. The end of your review</h2>
 <div class="panel review-score"><h3>Your answers give this score</h3><p id="score" class="score"></p><p id="score-text"></p></div>`
  + R('eds-c-textarea', { inputId: 'assessment', name: 'assessment', rows: 9, emptySuffix: true,
     label: { text: 'Your assessment of the link between the paper and its code', emptySuffix: true },
@@ -142,16 +143,16 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
     .replace('RANGE', '<span id="assessment-range"></span>')
  + `<p id="assessment-count" class="review-hint" aria-live="polite"></p>`
  + R('eds-c-textarea', { inputId: 'missed', name: 'missed', rows: 4, label: { text: 'Problems the machine missed' },
-    hint: { hintText: 'Anything wrong or missing in the code that no card asked about.' } })
+    hint: { hintText: 'Anything wrong or missing in the code that nothing above asked about.' } })
  + `<div class="eds-c-form__field"><label class="eds-c-label" for="reviewer-name">Your name, as you sign this review</label><input id="reviewer-name" class="eds-c-form__input" autocomplete="name"></div>`
  + R('eds-c-checkbox', { inputId: 'honour', name: 'honour', value: 'yes',
-    label: { text: 'Honour code: I read the evidence of every card myself, my answers and my words are my own judgement, and I have no conflict of interest with the authors.', cssClass: 'eds-c-checkbox__label', emptySuffix: true } })
+    label: { text: 'Honour code: I looked at the paper and the code myself, my answers and my words are my own judgement, and I have no conflict of interest with the authors.', cssClass: 'eds-c-checkbox__label', emptySuffix: true } })
  + errorBox('end-error')
  + `<div class="eds-l-cluster review-buttons">` + button('Finish and download my review', { type: 'submit' }) + `<a id="download" class="review-download" hidden>Download it again</a></div></form>
-</div><aside class="review-side"><div class="panel"><h3>Cards</h3><p id="progress" class="review-hint"></p><ol id="card-list" class="review-list"></ol>
+</div><aside class="review-side"><div class="panel"><h3>Questions</h3><p id="progress" class="review-hint"></p><ol id="card-list" class="review-list"></ol>
 <p id="saved" class="review-hint" aria-live="polite"></p>` + button('Erase my answers', { type: 'button', id: 'clear', variant: 'tertiary' }) + `</div>
-<div class="panel"><h3>How this review works</h3><p>Each card asks one question about one setting of the analysis. Answer from the evidence on the card; open the paper when the card is not enough.</p>
-<p>A few cards are quality checks whose true answer is already known. They look like the others.</p><p>Your answers stay in this browser until you download your review.</p></div></aside></div></div>`;
+<div class="panel"><h3>How this review works</h3><p>The machine does the mechanical work: it compares the values of the paper with the code. You give what only a researcher can give: a judgement on what the differences mean, on the method, and on whether the work can be redone.</p>
+<p>Write why you answer each question. Your words are part of your signed review.</p><p>Your answers stay in this browser until you download your review.</p></div></aside></div></div>` + templates;
 const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="review.js"></script>';
 fs.writeFileSync(path.join(OUT, 'review.html'), page('Structured review (' + NAME + ')', review, { note: '', tail: embedded }));
 fs.copyFileSync(path.join(__dirname, 'review.js'), path.join(OUT, 'review.js'));

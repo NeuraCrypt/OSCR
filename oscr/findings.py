@@ -1284,7 +1284,7 @@ def main(a) -> int:
                 raise SystemExit("dossier needs one --doi")
             src = open_source(a.db)
             try:
-                d, key = dossier.build(out, src, a.cache, a.doi[0], a.controls or None)
+                d, key = dossier.build(out, src, a.cache, a.doi[0])
             finally:
                 src.close()
             target = a.out or f"data/review/dossiers/{re.sub(r'[^A-Za-z0-9._-]+', '_', a.doi[0])}.json"

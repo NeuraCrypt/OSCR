@@ -107,3 +107,18 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
 @media (max-width: 900px) {
   .review-layout { grid-template-columns: minmax(0, 1fr); }
 }
+// Version 2 of the page (2026-12-14): the machine's facts, then the reviewer's judgement.
+.review-part { margin-bottom: 8px; }
+.review-group { font-size: 1.0625rem; margin: 20px 0 6px; }
+.review-fact { border: 1px solid #dbdfe6; margin: 0 0 6px; padding: 8px 12px; background: #fff; }
+.review-fact > summary { cursor: pointer; font-weight: bold; }
+.review-fact[open] > summary { margin-bottom: 8px; }
+.review-evidence { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 8px 0; }
+.review-pane h4 { font-size: .9375rem; margin: 0 0 6px; }
+.review-why { width: 100%; box-sizing: border-box; font: inherit; margin-top: 6px; }
+.review-context { margin: 0 0 20px; }
+.review-bullets, .review-filelist { margin: 6px 0 12px; padding-left: 1.4em; }
+.review-filelist { columns: 2; font-size: .875rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.review-filelist li { break-inside: avoid; word-break: break-all; }
+.review-recorded { margin: 0; align-self: center; color: #1a7f37; font-weight: bold; }
+@media (max-width: 900px) { .review-filelist { columns: 1; } }
