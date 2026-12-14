@@ -163,7 +163,7 @@ def test_the_measure_splits_the_labelled_gaps_by_the_models_answer(reviewed, tmp
         w.writerows(rows)
     report = secondread.measure(out, sheet)
     gaps = sum(r["verdict"] == "gap" for r in rows)
-    assert "model said different" in report and f"{gaps}/{gaps}" in report
+    assert "said different" in report and f"agrees with the labels on {gaps}/{gaps}" in report
 
 
 def test_the_command_line_refuses_outside_the_window(harvest, tmp_path, capsys, monkeypatch):  # noqa: F811
@@ -188,3 +188,31 @@ def test_the_findings_of_the_sample_are_read_first(reviewed, tmp_path):
     assert secondread.sample_ids(sample) == {late}
     assert secondread.sample_ids(tmp_path / "none.csv") == set()
     assert secondread.pending(out, "m", 0, secondread.sample_ids(sample))[0]["id"] == late
+
+
+def test_only_the_sample_and_the_reasoning_setting(reviewed, tmp_path):
+    out, src, cache = reviewed
+    gap = out.execute("SELECT id FROM finding WHERE verdict = 'gap'").fetchone()[0]
+    assert secondread.pending(out, "m", 0, set(), only_first=True) == []
+    assert [r["id"] for r in secondread.pending(out, "m", 0, {gap}, only_first=True)] == [gap]
+    assert secondread.think_setting("gpt-oss:20b") == "medium"
+    assert secondread.think_setting("qwen3.6:27b") is False
+    assert secondread.think_setting("gemma4:12b") is None
+
+
+def test_a_model_that_refuses_the_reasoning_setting_is_asked_again_without():
+    import httpx
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "think" in body:
+            return httpx.Response(400, text='{"error":"model does not support thinking"}')
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    client = secondread.Ollama(transport=httpx.MockTransport(handler))
+    assert client.ask("qwen3.6:27b", "q") == "{}"
+    assert "think" in bodies[0] and "think" not in bodies[1]
+    client.ask("qwen3.6:27b", "q")
+    assert "think" not in bodies[2]

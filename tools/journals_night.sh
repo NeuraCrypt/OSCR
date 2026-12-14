@@ -9,6 +9,14 @@ REVIEW=${OSCR_REVIEW_DIR:?the folder of findings.db}
 oscr() { .venv/bin/python -m oscr --db "$MAIN/data/oscr.db" --cache "$MAIN/data/cache" "$@"; }
 echo "$(date '+%Y-%m-%d %H:%M') findings"
 oscr findings run --findings-db "$REVIEW/findings.db"
+LOCK="$MAIN/data/state/nightly.lock"
+# First, the hand-labelled sample read by each compared model (a few minutes each), so the models are
+# measured against the same labels; then every flagged finding by the chosen model, until 04:00.
+for M in ${OSCR_REVIEW_COMPARE:-gemma4:12b qwen3.6:27b gpt-oss:20b}; do
+  echo "$(date '+%Y-%m-%d %H:%M') second reading of the sample by $M"
+  oscr findings second-read --findings-db "$REVIEW/findings.db" --csv "$REVIEW/sample.csv" --sample-only \
+    --model "$M" --nightly-lock "$LOCK"
+done
 echo "$(date '+%Y-%m-%d %H:%M') second reading"
-oscr findings second-read --findings-db "$REVIEW/findings.db" --csv "$REVIEW/sample.csv" --nightly-lock "$MAIN/data/state/nightly.lock"
+oscr findings second-read --findings-db "$REVIEW/findings.db" --csv "$REVIEW/sample.csv" --nightly-lock "$LOCK"
 echo "$(date '+%Y-%m-%d %H:%M') done"

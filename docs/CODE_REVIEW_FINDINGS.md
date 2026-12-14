@@ -57,7 +57,7 @@ only once these numbers are known.
 ## Phase 2: the local model's second reading
 
 `oscr/secondread.py`, `oscr findings second-read`. For each `gap` only (the findings a reviewer
-would act on), a local model (Ollama on the Mac, `OSCR_REVIEW_MODEL`, default `gemma4:12b`) reads
+would act on), a local model (Ollama on the Mac, `OSCR_REVIEW_MODEL`, default `qwen3.6:27b`, the owner's wish for the most capable model the Mac holds) reads
 the paragraph and the 41 code lines around the rule's line, and answers `same`, `different` or
 `cannot_tell`, in a JSON schema, at temperature 0.
 

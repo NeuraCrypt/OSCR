@@ -43,11 +43,21 @@ from . import align, classify, findings
 
 PROMPT_VERSION = "second-read-v1"
 OLLAMA = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "gemma4:12b"
+DEFAULT_MODEL = "qwen3.6:27b"
 EXCERPT_LINES = 20  # lines shown on each side of the rule's line
 PARAGRAPH_CHARS = 1500
 REQUEST_TIMEOUT = 180.0
 MIN_SECONDS = 120  # no new question this close to the window's end
+#: The reasoning setting of the models that think before answering, by name prefix (None: not sent).
+THINK: dict[str, object] = {"gpt-oss": "medium", "qwen3": False, "deepseek-r1": False, "qwq": False}
+
+
+def think_setting(model: str) -> object | None:
+    name = model.split("/")[-1]
+    for prefix, value in THINK.items():
+        if name.startswith(prefix):
+            return value
+    return None
 #: The model stops at 04:00, inside D6's 01:00-07:00: the nightly publication starts at 04:17 and the
 #: models' memory has already crashed it. A subset of D6, so D6 holds.
 STOP_AT = dtime(4, 0)
@@ -124,6 +134,7 @@ class Ollama:
     def __init__(self, url: str = OLLAMA, transport: httpx.BaseTransport | None = None) -> None:
         self.url = url.rstrip("/")
         self.http = httpx.Client(timeout=30.0, transport=transport)
+        self.no_think: set[str] = set()
 
     def installed(self) -> set[str]:
         models = self.http.get(f"{self.url}/api/tags").json().get("models", [])
@@ -133,7 +144,14 @@ class Ollama:
         body = {"model": model, "stream": False, "format": ANSWER_SCHEMA, "keep_alive": "10m",
                 "options": {"temperature": 0, "seed": 0, "num_ctx": 8192},
                 "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
+        think = think_setting(model)
+        if think is not None and model not in self.no_think:
+            body["think"] = think
         r = self.http.post(f"{self.url}/api/chat", json=body, timeout=timeout)
+        if r.status_code == 400 and "think" in body and "think" in r.text.lower():
+            self.no_think.add(model)  # this model takes no reasoning setting: asked again without
+            del body["think"]
+            r = self.http.post(f"{self.url}/api/chat", json=body, timeout=timeout)
         r.raise_for_status()
         return (r.json().get("message") or {}).get("content", "")
 
@@ -250,20 +268,23 @@ def sample_ids(csv_path: Path | str | None) -> set[int]:
         return {int(r["finding"]) for r in csv.DictReader(fh) if (r.get("finding") or "").strip().isdigit()}
 
 
-def pending(out: sqlite3.Connection, model: str, limit: int, first: set[int] | None = None) -> list[sqlite3.Row]:
+def pending(out: sqlite3.Connection, model: str, limit: int, first: set[int] | None = None,
+            only_first: bool = False) -> list[sqlite3.Row]:
     rows = out.execute(
         "SELECT f.* FROM finding f WHERE f.verdict = 'gap' AND f.path != '' AND f.line IS NOT NULL "
         "AND f.paragraph IS NOT NULL AND NOT EXISTS (SELECT 1 FROM second_read s WHERE s.finding_id = f.id "
         "AND s.model = ? AND s.prompt_version = ?) ORDER BY f.confidence = 'high' DESC, f.id",
         (model, PROMPT_VERSION)).fetchall()
-    if first:
+    if only_first:
+        rows = [r for r in rows if r["id"] in (first or set())]
+    elif first:
         rows.sort(key=lambda r: r["id"] not in first)
     return rows[:limit] if limit else rows
 
 
 def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, client: Ollama, *,
         model: str = DEFAULT_MODEL, limit: int = 0, now: bool = False, nightly_lock: Path | None = None,
-        first: set[int] | None = None, report: Callable[[str], None] = print) -> dict[str, int]:
+        first: set[int] | None = None, only_first: bool = False, report: Callable[[str], None] = print) -> dict[str, int]:
     """Second readings of the flagged findings not read yet by this model and prompt."""
     tally: dict[str, int] = {}
     ok, why = may_run(nightly_lock, now)
@@ -273,7 +294,7 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
     texts: dict[str, list[align.Paragraph] | None] = {}
     files: dict[str, dict[tuple[str, str], str]] = {}
     try:
-        for n, f in enumerate(pending(out, model, limit, first), 1):
+        for n, f in enumerate(pending(out, model, limit, first, only_first), 1):
             ok, why = may_run(nightly_lock, now)
             if not ok or (not now and seconds_left() < MIN_SECONDS):
                 report(f"stopped after {n - 1}: {why or 'the window ends'}")
@@ -331,15 +352,22 @@ def measure(out: sqlite3.Connection, csv_path: Path | str) -> str:
                 labels[int(row["finding"])] = label in ("right", "r", "yes", "y", "1")
     if not labels:
         return "second reading: no labelled gap yet"
-    groups: dict[str, list[bool]] = {}
     marks = ",".join("?" * len(labels))
-    reads = {r["finding_id"]: r["verdict"] for r in out.execute(
-        f"SELECT finding_id, verdict FROM second_read WHERE prompt_version = ? AND finding_id IN ({marks})",
-        (PROMPT_VERSION, *labels))}
-    for fid, right in labels.items():
-        groups.setdefault("all labelled gaps", []).append(right)
-        groups.setdefault(f"model said {reads.get(fid, 'nothing yet')}", []).append(right)
-    lines = ["second reading (share of gaps labelled right):"]
-    for name, vals in sorted(groups.items()):
-        lines.append(f"  {name:28} {sum(vals):4}/{len(vals):<4} = {100 * sum(vals) / len(vals):.0f} %")
+    reads: dict[str, dict[int, str]] = {}
+    for r in out.execute(f"SELECT finding_id, model, verdict FROM second_read WHERE prompt_version = ? "
+                         f"AND finding_id IN ({marks})", (PROMPT_VERSION, *labels)):
+        reads.setdefault(r["model"], {})[r["finding_id"]] = r["verdict"]
+    lines = ["second reading (share of gaps labelled right):",
+             f"  {'all labelled gaps':40} {sum(labels.values()):4}/{len(labels):<4} = "
+             f"{100 * sum(labels.values()) / len(labels):.0f} %"]
+    for model in sorted(reads):
+        said: dict[str, list[bool]] = {}
+        for fid, right in labels.items():
+            said.setdefault(reads[model].get(fid, "nothing yet"), []).append(right)
+        # The model is right when it says "different" on a true gap or "same" on a false one.
+        judged = [(v == "different") == right for fid, right in labels.items()
+                  if (v := reads[model].get(fid)) in ("same", "different")]
+        lines.append(f"  {model}: agrees with the labels on {sum(judged)}/{len(judged)} gaps it judged")
+        for name, vals in sorted(said.items()):
+            lines.append(f"    said {name:34} {sum(vals):4}/{len(vals):<4} = {100 * sum(vals) / len(vals):.0f} %")
     return "\n".join(lines)

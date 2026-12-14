@@ -576,10 +576,11 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--csv", default="data/review/sample.csv", help="sample, measure: the file to label by hand; second-read: its findings are read first")
     fd.add_argument("--size", type=int, default=50, help="sample: how many findings")
     fd.add_argument("--seed", type=int, default=1, help="sample: the draw's seed")
-    fd.add_argument("--model", default=cfg.get("OSCR_REVIEW_MODEL", "gemma4:12b"),
+    fd.add_argument("--model", default=cfg.get("OSCR_REVIEW_MODEL", "qwen3.6:27b"),
                     help="second-read: the local Ollama model")
     fd.add_argument("--ollama", default="http://127.0.0.1:11434", help="second-read: the local Ollama server")
     fd.add_argument("--now", action="store_true", help="second-read: run outside 01:00-07:00 (D6), for a test")
+    fd.add_argument("--sample-only", action="store_true", help="second-read: only the findings of --csv")
     fd.add_argument("--nightly-lock", default="data/state/nightly.lock",
                     help="second-read: never while this file exists (the nightly publication runs)")
 
