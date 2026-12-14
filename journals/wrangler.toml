@@ -26,7 +26,7 @@ MAIL_FROM = "OSCR Journals <journals@openscicode.org>"
 # The submitted files, until the Mac takes them (Workers KV, free plan; the id is written by the setup).
 [[kv_namespaces]]
 binding = "FILES"
-id = "SET-BY-tools/setup_journals.sh"
+id = "aa36869729c14b7fb0232f2935570397"
 
 [[d1_databases]]
 binding = "JOURNALS"
