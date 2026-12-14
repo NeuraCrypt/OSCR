@@ -573,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--doi", action="append", default=[], help="run, show: only this paper (repeatable)")
     fd.add_argument("--limit", type=int, default=0, help="run: at most this many papers (0: all)")
     fd.add_argument("--redo", action="store_true", help="run: review again the papers already reviewed")
-    fd.add_argument("--csv", default="data/review/sample.csv", help="sample, measure: the file to label by hand")
+    fd.add_argument("--csv", default="data/review/sample.csv", help="sample, measure: the file to label by hand; second-read: its findings are read first")
     fd.add_argument("--size", type=int, default=50, help="sample: how many findings")
     fd.add_argument("--seed", type=int, default=1, help="sample: the draw's seed")
     fd.add_argument("--model", default=cfg.get("OSCR_REVIEW_MODEL", "gemma4:12b"),

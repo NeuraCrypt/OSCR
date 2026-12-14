@@ -174,3 +174,17 @@ def test_the_command_line_refuses_outside_the_window(harvest, tmp_path, capsys, 
     assert cli.main(["--db", str(path), "--cache", str(cache), "findings", "run", "--findings-db", out]) == 0
     assert cli.main(["--db", str(path), "--cache", str(cache), "findings", "second-read", "--findings-db", out]) == 0
     assert "not now: outside 01:00-07:00" in capsys.readouterr().out
+
+
+def test_the_findings_of_the_sample_are_read_first(reviewed, tmp_path):
+    out, _, _ = reviewed
+    cols = [r[1] for r in out.execute("PRAGMA table_info(finding)") if r[1] != "id"]
+    gap = out.execute("SELECT id FROM finding WHERE verdict = 'gap'").fetchone()[0]
+    out.execute(f"INSERT INTO finding ({', '.join(cols)}) SELECT {', '.join(cols)} FROM finding WHERE id = ?", (gap,))
+    late = out.execute("SELECT MAX(id) FROM finding").fetchone()[0]
+    assert [r["id"] for r in secondread.pending(out, "m", 0)][-1] == late
+    sample = tmp_path / "sample.csv"
+    sample.write_text(f"finding,label\n{late},wrong\n", encoding="utf-8")
+    assert secondread.sample_ids(sample) == {late}
+    assert secondread.sample_ids(tmp_path / "none.csv") == set()
+    assert secondread.pending(out, "m", 0, secondread.sample_ids(sample))[0]["id"] == late

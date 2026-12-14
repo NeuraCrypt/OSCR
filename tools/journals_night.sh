@@ -10,5 +10,5 @@ oscr() { .venv/bin/python -m oscr --db "$MAIN/data/oscr.db" --cache "$MAIN/data/
 echo "$(date '+%Y-%m-%d %H:%M') findings"
 oscr findings run --findings-db "$REVIEW/findings.db"
 echo "$(date '+%Y-%m-%d %H:%M') second reading"
-oscr findings second-read --findings-db "$REVIEW/findings.db" --nightly-lock "$MAIN/data/state/nightly.lock"
+oscr findings second-read --findings-db "$REVIEW/findings.db" --csv "$REVIEW/sample.csv" --nightly-lock "$MAIN/data/state/nightly.lock"
 echo "$(date '+%Y-%m-%d %H:%M') done"

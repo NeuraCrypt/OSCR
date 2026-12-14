@@ -1131,7 +1131,7 @@ def main(a) -> int:
             src = open_source(a.db)
             try:
                 tally = secondread.run(out, src, a.cache, secondread.Ollama(a.ollama), model=a.model,
-                                       limit=a.limit, now=a.now,
+                                       limit=a.limit, now=a.now, first=secondread.sample_ids(a.csv),
                                        nightly_lock=Path(a.nightly_lock) if a.nightly_lock else None,
                                        report=lambda m: print(m, flush=True))
             finally:

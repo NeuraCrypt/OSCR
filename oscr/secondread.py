@@ -27,6 +27,7 @@ code lines around the rule's line, and to say whether the code does what the pap
 """
 from __future__ import annotations
 
+import csv
 import json
 import re
 import sqlite3
@@ -241,18 +242,28 @@ def seconds_left(clock: datetime | None = None) -> float:
     return max(0.0, (end - t).total_seconds()) if t.time() < STOP_AT else 0.0
 
 
-def pending(out: sqlite3.Connection, model: str, limit: int) -> list[sqlite3.Row]:
+def sample_ids(csv_path: Path | str | None) -> set[int]:
+    """The findings of a sample file (the ones labelled by hand are read first, so the measure has them)."""
+    if not csv_path or not Path(csv_path).is_file():
+        return set()
+    with Path(csv_path).open(newline="", encoding="utf-8") as fh:
+        return {int(r["finding"]) for r in csv.DictReader(fh) if (r.get("finding") or "").strip().isdigit()}
+
+
+def pending(out: sqlite3.Connection, model: str, limit: int, first: set[int] | None = None) -> list[sqlite3.Row]:
     rows = out.execute(
         "SELECT f.* FROM finding f WHERE f.verdict = 'gap' AND f.path != '' AND f.line IS NOT NULL "
         "AND f.paragraph IS NOT NULL AND NOT EXISTS (SELECT 1 FROM second_read s WHERE s.finding_id = f.id "
         "AND s.model = ? AND s.prompt_version = ?) ORDER BY f.confidence = 'high' DESC, f.id",
         (model, PROMPT_VERSION)).fetchall()
+    if first:
+        rows.sort(key=lambda r: r["id"] not in first)
     return rows[:limit] if limit else rows
 
 
 def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, client: Ollama, *,
         model: str = DEFAULT_MODEL, limit: int = 0, now: bool = False, nightly_lock: Path | None = None,
-        report: Callable[[str], None] = print) -> dict[str, int]:
+        first: set[int] | None = None, report: Callable[[str], None] = print) -> dict[str, int]:
     """Second readings of the flagged findings not read yet by this model and prompt."""
     tally: dict[str, int] = {}
     ok, why = may_run(nightly_lock, now)
@@ -262,7 +273,7 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
     texts: dict[str, list[align.Paragraph] | None] = {}
     files: dict[str, dict[tuple[str, str], str]] = {}
     try:
-        for n, f in enumerate(pending(out, model, limit), 1):
+        for n, f in enumerate(pending(out, model, limit, first), 1):
             ok, why = may_run(nightly_lock, now)
             if not ok or (not now and seconds_left() < MIN_SECONDS):
                 report(f"stopped after {n - 1}: {why or 'the window ends'}")
@@ -312,7 +323,6 @@ def _save(out: sqlite3.Connection, finding_id: int, model: str, r: dict, seconds
 
 def measure(out: sqlite3.Connection, csv_path: Path | str) -> str:
     """For the gaps the owner labelled: how often the rules were right, alone and when the model agreed."""
-    import csv
     labels: dict[int, bool] = {}
     with Path(csv_path).open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
