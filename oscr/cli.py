@@ -566,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fd = sp.add_parser("findings", help="code review, phase 1: what the paper says against what its code does "
                                         "(private; reads the database read-only, never runs code)")
-    fd.add_argument("action", choices=["run", "show", "stats", "sample", "measure"])
+    fd.add_argument("action", choices=["run", "show", "stats", "sample", "measure", "second-read"])
     fd.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"),
                     help="the private file the findings are written to (never the harvester's database)")
     fd.add_argument("--modality", default="eeg,meg", help="run: the papers' modalities, comma-separated, or all")
@@ -576,6 +576,12 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--csv", default="data/review/sample.csv", help="sample, measure: the file to label by hand")
     fd.add_argument("--n", type=int, default=50, help="sample: how many findings")
     fd.add_argument("--seed", type=int, default=1, help="sample: the draw's seed")
+    fd.add_argument("--model", default=cfg.get("OSCR_REVIEW_MODEL", "gemma4:12b"),
+                    help="second-read: the local Ollama model")
+    fd.add_argument("--ollama", default="http://127.0.0.1:11434", help="second-read: the local Ollama server")
+    fd.add_argument("--now", action="store_true", help="second-read: run outside 01:00-07:00 (D6), for a test")
+    fd.add_argument("--nightly-lock", default="data/state/nightly.lock",
+                    help="second-read: never while this file exists (the nightly publication runs)")
 
     n = sp.add_parser("nightly", help="the publication: public catalogue, then Hugging Face and the website")
     n.add_argument("--out", default="data/public", help="a separate folder, only ever generated in public mode")

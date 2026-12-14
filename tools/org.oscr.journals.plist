@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  OSCR Journals, every night at 01:05 (tools/journals_night.sh): phase 1's findings, then phase 2's
+  second reading by the local model, which stops at 04:00 (D6 allows 01:00-07:00; the nightly
+  publication starts at 04:17). Runs from the journals' worktree (@ROOT@), reads the main
+  checkout's database read-only (@MAIN@), writes only @REVIEW@/findings.db.
+  Template: the journals' start script replaces @ROOT@, @MAIN@, @REVIEW@ and @LOGS@.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.oscr.journals</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@ROOT@/tools/journals_night.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@ROOT@</string>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>5</integer>
+  </dict>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
+    <key>OSCR_MAIN</key>
+    <string>@MAIN@</string>
+    <key>OSCR_REVIEW_DIR</key>
+    <string>@REVIEW@</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@LOGS@/journals.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOGS@/journals.log</string>
+</dict>
+</plist>

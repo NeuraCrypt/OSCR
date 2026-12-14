@@ -896,6 +896,7 @@ def open_out(path: Path | str) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")  # a finding reviewed again takes its second reading with it
     con.executescript(SCHEMA)
     return con
 
@@ -1095,8 +1096,9 @@ def measure(csv_path: Path | str) -> str:
 
 
 def main(a) -> int:
-    """`oscr findings run|show|stats|sample|measure`."""
-    out = open_out(a.findings_db)
+    """`oscr findings run|show|stats|sample|measure|second-read`."""
+    from . import secondread
+    out = secondread.open_out(a.findings_db)
     try:
         if a.action == "run":
             mods = [] if a.modality == "all" else [m.strip() for m in a.modality.split(",") if m.strip()]
@@ -1122,6 +1124,19 @@ def main(a) -> int:
                   f"`oscr findings measure --csv {a.csv}`")
         elif a.action == "measure":
             print(measure(a.csv))
+            print(secondread.measure(out, a.csv))
+        elif a.action == "second-read":
+            if a.now:
+                print("--now: the model runs outside 01:00-07:00 (rule D6), for a test", flush=True)
+            src = open_source(a.db)
+            try:
+                tally = secondread.run(out, src, a.cache, secondread.Ollama(a.ollama), model=a.model,
+                                       limit=a.limit, now=a.now,
+                                       nightly_lock=Path(a.nightly_lock) if a.nightly_lock else None,
+                                       report=lambda m: print(m, flush=True))
+            finally:
+                src.close()
+            print(", ".join(f"{k} {v}" for k, v in sorted(tally.items())) or "no flagged finding to read")
     finally:
         out.close()
     return 0

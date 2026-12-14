@@ -53,3 +53,25 @@ oscr findings measure                  # the share of findings labelled right, p
 writes `right` or `wrong` in the `label` column, then `measure` gives the precision per verdict
 and per kind. Phase 2 (a local language model reading only the pairs the rules flag) starts
 only once these numbers are known.
+
+## Phase 2: the local model's second reading
+
+`oscr/secondread.py`, `oscr findings second-read`. For each `gap` only (the findings a reviewer
+would act on), a local model (Ollama on the Mac, `OSCR_REVIEW_MODEL`, default `gemma4:12b`) reads
+the paragraph and the 41 code lines around the rule's line, and answers `same`, `different` or
+`cannot_tell`, in a JSON schema, at temperature 0.
+
+- **Its answer never changes a finding.** It is stored beside it (table `second_read`, keyed by the
+  model and the prompt's version), as a second opinion.
+- **Its answer is checked**: the line it cites must be among the lines it was shown and hold the
+  code value it reports; the paper value it reports must be in the paragraph. Otherwise the answer
+  is kept as `invalid` and never used. The paper and the code are fenced and declared data in the
+  prompt: a sentence planted in a README cannot make it cite a line that is not there.
+- **When**: only inside D6's window (01:00 to 07:00) and only until 04:00 (`STOP_AT`), never while
+  the nightly's lock exists: the nightly starts at 04:17 and the models' memory has already crashed
+  it. The model is unloaded at the end. `--now` runs at once, for a test.
+- **Every night**: `tools/org.oscr.journals.plist` runs `tools/journals_night.sh` at 01:05 from the
+  journals' worktree: the findings of the papers not reviewed yet, then the second reading.
+- **Its worth is measured**: `oscr findings measure` also splits the labelled gaps by the model's
+  answer, so the share of right gaps when the model said `different` can be compared with the share
+  when it said `same`. The model is worth keeping only if the two differ clearly.
