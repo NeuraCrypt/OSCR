@@ -6,7 +6,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "journals" / "ui"
@@ -36,9 +40,11 @@ def test_j2_elements_and_the_tools_are_pinned_exactly():
 def test_j3_the_components_are_elements_own_templates():
     build = _text("build.js")
     assert "registerPartial" in build and "@springernature/elements" in build
-    for component in ("eds-c-header", "eds-c-hero-basic", "eds-c-card-with-metadata", "eds-c-status-message",
-                      "eds-c-footer"):
+    for component in ("eds-c-hero-basic", "eds-c-card-with-metadata", "eds-c-status-message", "eds-c-footer"):
         assert f"'{component}'" in build
+    # The masthead is the journal's own (J-3): Elements' header has no four-group journal menu.
+    site = _text("site.js")
+    assert "j-masthead" in site and "j-nav" in site and "eds-c-hero-basic" in site and "breadcrumbs:" in site
 
 
 def test_j4_one_stylesheet():
@@ -127,7 +133,8 @@ def test_the_page_score_is_the_python_score():
 
 # ------------------------------------------------------------------- the online journals (journals/worker)
 
-SCRIPTS = ("app.js", "review.js", "reviewpdf.js", "public.js", "account.js", "apply.js", "author.js", "editor.js", "submit.js")
+SCRIPTS = ("app.js", "review.js", "reviewpdf.js", "public.js", "account.js", "apply.js", "author.js", "editor.js", "submit.js",
+           "nav.js")
 
 
 def test_every_page_script_writes_text_never_markup():
@@ -177,3 +184,54 @@ def test_the_public_standard_says_what_the_code_does():
     listed = re.search(r"const SETTINGS = \[(.*?)\];", _text("build.js"), re.S).group(1)
     assert re.findall(r"'([^']+)'", listed) == list(dossier.SETTING.values())
     assert "write('standard.html'" in _text("build.js") and "write('certificate.html'" in _text("build.js")
+
+
+# ---- The public site's fixed pages (journals/content/pages/*.md), plan of 2026-12-14, phase 1.
+CONTENT = Path(__file__).resolve().parents[1] / "journals" / "content" / "pages"
+
+
+def _pages():
+    out = {}
+    for f in sorted(CONTENT.glob("*.md")):
+        text = f.read_text(encoding="utf-8")
+        head, _, body = text.partition("\n---\n")
+        meta = dict(line.split(": ", 1) for line in head.splitlines()[1:] if ": " in line)
+        out[f.name] = (meta, body)
+    return out
+
+
+def test_every_fixed_page_has_its_front_matter_and_a_unique_path():
+    pages = _pages()
+    assert len(pages) >= 20
+    paths = [m["path"] for m, _ in pages.values()]
+    assert len(paths) == len(set(paths))
+    for name, (meta, body) in pages.items():
+        assert meta["path"].startswith("/") and meta["path"].endswith("/"), name
+        assert meta.get("title") and meta.get("lede") and meta.get("draft") in ("yes", "no"), name
+        assert len(body.split()) > 80, f"{name}: a page with almost no text"
+
+
+def test_fixed_pages_carry_no_em_dash_no_address_and_nothing_invented():
+    for name, (meta, body) in _pages().items():
+        text = "\n".join(meta.values()) + body
+        assert "\u2014" not in text, f"{name}: an em dash"
+        assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), f"{name}: an email address"
+        # J-8: nothing the journal does not have (an ISSN, an impact factor, an index).
+        assert not re.search(r"ISSN\s*\d", text), name
+        assert not re.search(r"[Ii]mpact factor (?:of|is|:)\s*\d", text), name
+        assert not re.search(r"[Ii]ndexed (?:in|by) (?:Scopus|Web of Science|PubMed|MEDLINE|DOAJ)", text), name
+
+
+def test_fixed_pages_pass_the_style_signs_check():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    files = [str(f) for f in sorted(CONTENT.glob("*.md"))]
+    run = subprocess.run([node, str(root / "website" / "scripts" / "style-signs.mjs"), *files], capture_output=True, text=True)
+    assert run.returncode == 0 and "0 sign(s)" in run.stdout, run.stdout + run.stderr
+
+
+def test_the_build_stops_on_a_link_to_a_page_never_built():
+    build = _text("build.js")
+    assert "links to files that were never built" in build and "process.exit(1)" in build

@@ -22,8 +22,10 @@ any rule below needs the owner's word; `tests/test_journals_ui.py` fails when on
   licence), **pinned to an exact version** (`0.0.1-alpha.24`, an alpha: a new version is adopted by hand,
   after looking at the pages). Handlebars and Sass are pinned too, and `package-lock.json` is committed.
 - **J-3. The components are Elements' own templates**, rendered with OSCR's data (`build.js`): the
-  header, the hero, the breadcrumbs, the cards, the buttons, the tags, the status messages, the footer
-  and the layouts. A need Elements does not cover gets a rule in `theme.scss`.
+  hero, the breadcrumbs, the cards, the buttons, the tags, the status messages, the footer and the
+  layouts. A need Elements does not cover gets a rule in `theme.scss`. The masthead and its menu of four
+  groups are the journal's own markup (`site.js`), since Elements' header has no journal menu
+  (decided with the public site's plan, 2026-12-14).
 - **J-4. One stylesheet, `journals/ui/theme.scss`**: Elements' `nature` theme for the structure, then
   OSCR's identity on top. No other style source.
 - **J-5. OSCR's identity, never Nature's**: the OSCR wordmark, OSCR's blue (`#073f8c`), no Springer
@@ -31,6 +33,20 @@ any rule below needs the owner's word; `tests/test_journals_ui.py` fails when on
 - **J-6. Open fonts only**: Lora for headings and long text, Source Sans Pro for the interface, both
   under the SIL Open Font License. **Harding**, Nature's paid font, ships inside the Elements package:
   its licence is not the code's MIT licence, so it is never copied, declared or named in a stylesheet.
+
+- **J-7. Images** (the public site's plan, decided 2026-12-15): only drawings the journal makes itself,
+  a figure of a reviewed paper under CC BY or CC0 with its credit line (never ND or NC), and photos of
+  people given with their consent. No stock photo and no generated picture.
+- **J-8. Nothing invented**: no impact factor, no "indexed in", no ISSN, no partner, no number the
+  database does not hold. Figures shown on the site are counted from the database.
+
+## The public site's fixed pages
+
+The About, Policies, For authors, For reviewers, Press, Terms and Accessibility pages are Markdown files
+in `journals/content/pages/`, each with a front matter (`path`, `title`, `lede`, `crumbs`, `draft`).
+`build.js` renders them inside the site's masthead and footer (`site.js` has the menu, `nav.js` folds
+it on a phone). The build stops when a page links to a file that was never built. `share.png`, the
+picture a shared link shows, is drawn by `make_share.py`.
 
 ## Building
 

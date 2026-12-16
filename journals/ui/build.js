@@ -32,30 +32,30 @@ fs.writeFileSync(path.join(OUT, 'site.css'),
 const sprite = '<svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">' + ['eds-i-check-circle-medium','eds-i-info-filled-medium','eds-i-chevron-right-small','eds-i-search-medium','eds-i-menu-medium','eds-i-user-account-medium','eds-i-warning-filled-medium']
   .filter(n => fs.existsSync(ICONS + n + '.svg'))
   .map(n => fs.readFileSync(ICONS + n + '.svg','utf8').replace(/<svg[^>]*viewBox="([^"]+)"[^>]*id="([^"]+)"[^>]*>/, '<symbol viewBox="$1" id="$2">').replace('</svg>','</symbol>')).join('') + '</svg>';
-// Every link goes to a page that exists. The account link signs in through ORCID and comes back to the
-// account page; app.js turns it into the person's name once signed in.
-const header = R('eds-c-header', {
-  logo: { link: '/index.html', src: '/oscr.png', alt: 'OSCR' }, snid: false, headerAccount: true, loggedIn: false,
-  loginLink: { url: '/api/auth/orcid/start?return=/account.html', text: 'Sign in with ORCID', icon: '#eds-i-user-account-medium' },
-  headerNavigation: { navigationText: 'Menu', iconMenu: '#eds-i-menu-medium',
-    links: [{ url: '/reports.html', text: 'Reports' }, { url: '/standard.html', text: 'The standard' }, { url: '/team.html', text: 'Reviewers' }, { url: '/submit.html', text: 'Submit a paper' }, { url: '/apply.html', text: 'Apply to review' }] } });
-const footer = R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: 'Footer', links: [] }, currentYear: new Date().getFullYear(),
-  productGroups: [
-    { title: NAME, items: [{ url: '/reports.html', text: 'All reports' }, { url: '/standard.html', text: 'The review standard' }, { url: '/example-report.html', text: 'An example report' }] },
-    { title: 'For authors', items: [{ url: '/submit.html', text: 'Submit a paper and its code' }, { url: '/account.html', text: 'Your papers and your answers' }, { url: '/index.html#authors', text: 'What the authors do' }] },
-    { title: 'For reviewers', items: [{ url: '/apply.html', text: 'Apply to review' }, { url: '/team.html', text: 'Reviewers and alumni' }, { url: '/review.html', text: 'Try a review on an example' }, { url: '/standard.html#honour', text: 'The honour code' }] },
-    { title: 'OSCR', items: [{ url: 'https://openscicode.org/', text: 'Open Scientific Code Registry' }, { url: '/privacy.html', text: 'Privacy' }] }] })
+// The masthead, the menu and the footer come from site.js (one list, NAV). A page is first kept in memory and
+// written at the end, when the build knows every file it wrote: the menu and the footer link only to pages
+// that exist. The account link signs in through ORCID; app.js turns it into the person's name once signed in.
+const SITE = require('./site.js');
+const TAGLINE = 'Independent, signed peer review of the link between a paper and its code.';
+const PENDING = [];
+const footerFor = (built) => R('eds-c-footer', { heading: 'Footer', navigation: { ariaLabel: 'Footer', links: [] }, currentYear: new Date().getFullYear(),
+  productGroups: SITE.footerGroups(NAME, built) })
     // Elements' footer writes its owner's copyright: the journals' own pages carry OSCR's (J-5).
   .replace(/&copy; (\d{4}) Springer Nature/, '&copy; $1 Open Scientific Code Registry');
 const DEMO_NOTE = '<div class="demo-note">Demonstration page: every paper, name and number on it is invented.</div>';
-// A page: Elements' header and footer, the one stylesheet, and its scripts (no inline script: the pages' policy
-// allows scripts from the journals' own site only). `page` names the page for public.js (body data-page).
-const page = (title, body, opts = {}) => `<!DOCTYPE html><html lang="en" data-theme="nature" data-journal="${NAME}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml"></head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
+// A page: the masthead, Elements' footer, the one stylesheet, and its scripts (no inline script: the pages'
+// policy allows scripts from the journals' own site only). `page` names the page for public.js (body data-page).
+// `data-journal` is read by reviewpdf.js for the journal's name.
+const page = (title, body, opts = {}) => ({ title, body, opts });
+const render = (file, { title, body, opts }, built) => `<!DOCTYPE html><html lang="en" data-theme="nature" data-journal="${NAME}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>`
+  + (opts.description ? `<meta name="description" content="${SITE.esc(opts.description)}">` : '')
+  + `<link rel="icon" href="/favicon.png"><meta property="og:site_name" content="${NAME}"><meta property="og:title" content="${SITE.esc(opts.ogTitle || title)}"><meta property="og:image" content="/share.png">`
+  + `<link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml">${opts.head || ''}</head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
 ${opts.note === undefined ? '' : opts.note}
-${header}<main id="main">${body}</main>${footer}${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
-const write = (file, html) => fs.writeFileSync(path.join(OUT, file), html);
+${SITE.masthead(NAME, TAGLINE, built, file)}<main id="main" tabindex="-1">${body}</main>${footerFor(built)}${SITE.legalLine(NAME, built)}<script src="/nav.js"></script>${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
+const write = (file, p) => { if (typeof p === 'string') { fs.mkdirSync(path.dirname(path.join(OUT, file)), { recursive: true }); fs.writeFileSync(path.join(OUT, file), p); } else PENDING.push([file, p]); };
 const say = (id) => `<p id="${id}" class="app-say" role="status" hidden></p>`;
-const hero = (title, subtitle, extra = {}) => R('eds-c-hero-basic', Object.assign({ bgColor: 'oscr-hero', title: { headingLevel: '1', text: title }, subtitle }, extra));
+const hero = (title, subtitle, extra = {}) => R('eds-c-hero-basic', Object.assign({ bgColor: 'j-head', title: { headingLevel: '1', text: title }, subtitle }, extra));
 // A report in a list: Elements' card, rendered once as a template that public.js fills for each report.
 const reportCard = '<template id="report-card"><li class="app-report">' + R('eds-c-card-with-metadata', { cardLabel: 'LABEL', title: { headingLevel: '3', text: 'TITLE', linkUrl: '#' },
   summary: 'SUMMARY', metadata: [{ title: 'Level', text: 'LEVEL' }, { title: 'Score', text: 'SCORE' }, { title: 'Published', text: 'DATE' }] }) + '</li></template>';
@@ -186,7 +186,7 @@ write('apply.html', page('Apply to review (' + NAME + ')', hero('Apply to review
 <h2 class="section-title">Your commitments</h2>`
  + consent('honour', 'Honour code: my reviews will be my own judgement, I will say when I cannot tell, and I will declare every conflict of interest.')
  + consent('term', 'I can give the hours I wrote above for 6 months, and I will do 3 supervised reviews first.')
- + consent('signed', 'I agree that my reviews are published with my name and my ORCID iD.')
+ + consent('signed', 'I agree that my reviews are published with my name and my ORCID iD, under the CC BY 4.0 licence.')
  + consent('public', 'Optional: list my name and ORCID iD on the reviewers\' page.')
  + `<div class="eds-l-cluster review-buttons">` + button('Send my application', { type: 'submit' }) + `</div></form></div>` + question + exercise,
   { scripts: ['app.js', 'apply.js'] }));
@@ -209,7 +209,7 @@ write('submit.html', page('Submit a paper (' + NAME + ')', hero('Submit a paper 
 <div class="eds-c-form__field" id="sub-email-field" hidden><label class="eds-c-label" for="sub-email">Your email address (optional)</label><p class="eds-c-hint">For three messages only: received, findings ready, report published. Never shown, deleted after the last message.</p><input id="sub-email" type="email" class="eds-c-form__input" autocomplete="email"></div>
 <h2 class="section-title">Your commitments</h2>`
  + consent('author', 'I am an author of this paper, and the ORCID iD I signed in with is mine.')
- + consent('public', 'I agree that the report, with the reviewers\' signed assessments and my answers, is published here when the editor signs it.')
+ + consent('public', 'I agree that the report, with the reviewers\' signed assessments and my answers, is published here under the CC BY 4.0 licence when the editor signs it.')
  + consent('honour', 'The paper and its code are mine to submit, and the repository is public.')
  + `<div class="eds-l-cluster review-buttons">` + button('Submit the paper', { type: 'submit', id: 'submit-send' }) + `</div></form></div>`,
   { scripts: ['app.js', 'submit.js'] }));
@@ -319,7 +319,49 @@ const review = R('eds-c-hero-basic', { bgColor: 'oscr-hero review-hero',
 <p>Write why you answer each question. Your words are part of your signed review.</p><p id="side-keep">Your answers stay in this browser. At the end, you download your review as a PDF.</p></div></aside></div></div>` + templates;
 const embedded = '<script type="application/json" id="demo-dossier">' + demoDossier.replace(/</g, '\\u003c') + '</script><script src="/reviewpdf.js"></script><script src="/review.js"></script>';
 write('review.html', page('Structured review (' + NAME + ')', review, { scripts: ['app.js'], tail: embedded }));
-for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+// ---- The fixed pages (../content/pages/*.md): the journal, its policies, the guides. Each file says its address,
+// its title, the sentence under the title, its breadcrumb and whether it is a draft (a page the owner has not
+// reviewed yet says so at its top).
+const CONTENT = path.join(__dirname, '..', 'content');
+const DRAFT_NOTE = '<div class="j-draft" role="note">Draft: this page describes how the journals work today. It is published before the editors\' final review and may still change.</div>';
+for (const f of fs.readdirSync(path.join(CONTENT, 'pages')).filter((f) => f.endsWith('.md')).sort()) {
+  const { meta, body } = SITE.readContent(fs.readFileSync(path.join(CONTENT, 'pages', f), 'utf8'));
+  if (!/^\/[\w/-]*\/$/.test(meta.path || '')) throw new Error(f + ': path must look like /about/ (got ' + meta.path + ')');
+  const crumbs = (meta.crumbs || '').split(';').map((c) => c.trim()).filter(Boolean).map((c) => c.split('|').map((x) => x.trim()));
+  const html = SITE.pageHead(R, NAME, meta.title, meta.lede, crumbs.concat([[meta.title, meta.path]]))
+    + `<div class="u-container j-page">${meta.draft === 'yes' ? DRAFT_NOTE : ''}<div class="j-prose">${SITE.markdown(body)}</div></div>`;
+  write(SITE.fileOf(meta.path), page(meta.title + ' (' + NAME + ')', html, { description: meta.lede, scripts: ['app.js'] }));
+}
+
+for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js', 'nav.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+
+// ---- Write every page, now that the build knows every file: the menu and the footer link only to pages that
+// exist. Then every link of every page is checked: a link to a file that was never built stops the build.
+fs.copyFileSync(path.join(__dirname, '../../website/public/favicon-32.png'), path.join(OUT, 'favicon.png'));
+fs.copyFileSync(path.join(__dirname, 'share.png'), path.join(OUT, 'share.png'));
+const BUILT = new Set(PENDING.map(([f]) => f));
+(function walk(d, rel) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p, rel + f + '/'); else BUILT.add(rel + f); } })(OUT, '');
+for (const [file, p] of PENDING) {
+  fs.mkdirSync(path.dirname(path.join(OUT, file)), { recursive: true });
+  fs.writeFileSync(path.join(OUT, file), render(file, p, BUILT));
+}
+// The Worker answers these paths itself (journals/worker/index.ts); every other site link is a built file.
+const WORKER = [/^\/api\//, /^\/badge\//, /^\/feed\.xml$/, /^\/news\.xml$/, /^\/reports\/OSCR-CR-/, /^\/figures\//];
+// Pages written by a later phase of the public site's plan; empty once every phase is in (the last phase checks it).
+const LATER = SITE.LATER;
+const broken = [];
+for (const file of BUILT) {
+  if (!file.endsWith('.html')) continue;
+  const html = fs.readFileSync(path.join(OUT, file), 'utf8');
+  for (const m of html.matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
+    const href = m[1].replace(/&amp;/g, '&');
+    if (WORKER.some((r) => r.test(href)) || href.startsWith('//') || LATER.includes(href.split('#')[0])) continue;
+    const target = SITE.fileOf(href);
+    if (target !== null && target !== '' && !BUILT.has(target)) broken.push(file + ' -> ' + href);
+  }
+}
+if (broken.length) { console.error('links to files that were never built:\n  ' + broken.join('\n  ')); process.exit(1); }
+
 // The PDF maker of the review (reviewpdf.js), loaded only when a reviewer asks for the file: pdf-lib and its
 // font reader, both MIT, pinned in package.json, with their licence.
 fs.mkdirSync(path.join(OUT, 'vendor'), { recursive: true });

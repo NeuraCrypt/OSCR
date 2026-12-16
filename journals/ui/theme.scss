@@ -175,3 +175,88 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
   .app-certificate { border-width: 3px; }
 }
 .app-figures { font-size: 1.0625rem; border-left: 4px solid #073f8c; padding: 6px 12px; background: #f2f6fb; }
+
+// ------------------------------------------------------------------------------------------------------------
+// The public site (plan of 2026-12-14, approved 2026-12-15): the journal's masthead, its menu, the inner pages'
+// heading, the fixed pages, the footer. White pages, large serif titles, one blue, no gradient (plan part 6).
+$j-blue: #073f8c; $j-night: #05305f; $j-pale: #f2f6fb; $j-line: #dbdfe6; $j-ink: #1b1f24; $j-grey: #5b6472;
+$j-orange: #b45309; $j-gold: #9a7b1c;
+body { color: $j-ink; background: #fff; }
+.j-wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; }
+.j-skip { position: absolute; left: -9999px; top: 0; z-index: 10; background: #fff; padding: 8px 12px; border: 2px solid $j-blue; }
+.j-skip:focus { left: 8px; top: 8px; }
+main:focus { outline: none; }
+// Block 1: the thin bar.
+.j-topbar { border-bottom: 1px solid $j-line; font-size: .9375rem; }
+.j-topbar__in { display: flex; justify-content: space-between; gap: 16px; padding-top: 8px; padding-bottom: 8px; }
+.j-topbar a { color: $j-blue; text-decoration: none; }
+.j-topbar a:hover { text-decoration: underline; }
+// Block 2: the journal's name.
+.j-masthead .j-wrap { padding-top: 28px; padding-bottom: 20px; }
+.j-brand { display: inline-flex; align-items: flex-end; gap: 14px; text-decoration: none; color: $j-ink; }
+.j-brand img { height: 50px; width: auto; display: block; }
+.j-brand__name { font: bold 2.75rem/0.95 'Lora', Georgia, serif; color: $j-ink; }
+.j-tagline { font-family: 'Lora', Georgia, serif; font-style: italic; font-size: 1.1875rem; color: $j-grey; margin: 12px 0 0; }
+// Block 3: the menu, four groups.
+.j-nav { border-top: 1px solid $j-ink; border-bottom: 1px solid $j-line; position: relative; z-index: 5; background: #fff; }
+.j-nav__in { display: flex; align-items: center; gap: 16px; padding-top: 6px; padding-bottom: 6px; flex-wrap: wrap; }
+.j-nav__groups { display: flex; gap: 8px 28px; list-style: none; margin: 0; padding: 0; flex: 1; flex-wrap: wrap; }
+.j-nav__group { position: relative; }
+.j-nav__summary { list-style: none; cursor: pointer; font-weight: bold; padding: 8px 0; color: $j-ink; }
+.j-nav__summary::-webkit-details-marker { display: none; }
+.j-nav__summary::after { content: ''; display: inline-block; margin-left: 6px; border: 5px solid transparent; border-top-color: $j-grey; border-bottom: 0; vertical-align: middle; }
+.j-nav__details[open] > .j-nav__summary::after { border-top: 0; border-bottom: 5px solid $j-grey; }
+.j-nav__summary.is-here { box-shadow: inset 0 -3px 0 $j-blue; }
+.j-nav__list { position: absolute; left: -16px; top: 100%; min-width: 260px; background: #fff; border: 1px solid $j-line; border-top: 3px solid $j-blue;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .08); list-style: none; margin: 4px 0 0; padding: 8px 0; }
+.j-nav__link { display: block; padding: 8px 16px; color: $j-ink; text-decoration: none; }
+.j-nav__link:hover, .j-nav__link:focus { background: $j-pale; color: $j-blue; text-decoration: underline; }
+.j-nav__link[aria-current] { font-weight: bold; color: $j-blue; }
+.j-nav__end { display: flex; align-items: center; gap: 20px; }
+.j-nav__search { display: inline-flex; padding: 6px; color: $j-ink; }
+.j-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.j-nav__submit, .j-nav__submit:visited { white-space: nowrap; background-color: $j-blue; border-color: $j-blue; color: #fff; }
+.j-nav__submit:hover, .j-nav__submit:focus { background-color: $j-night; border-color: $j-night; color: #fff; }
+.j-nav__toggle { font: inherit; font-weight: bold; background: none; border: 1px solid $j-ink; padding: 6px 14px; cursor: pointer; }
+@media (max-width: 760px) {
+  .j-brand__name { font-size: 2rem; }
+  .j-brand img { height: 36px; }
+  .j-nav__groups { flex-basis: 100%; order: 3; flex-direction: column; gap: 0; }
+  .j-nav__groups.is-folded { display: none; }
+  .j-nav__list { position: static; box-shadow: none; border: 0; border-left: 3px solid $j-blue; margin: 0 0 8px; }
+  .j-nav__end { margin-left: auto; }
+}
+// The inner pages' heading: Elements' hero, on white, with its breadcrumb.
+.eds-c-hero.j-head, .eds-c-hero.oscr-hero { background: #fff; color: $j-ink; border-bottom: 1px solid $j-line; background-image: none; }
+.eds-c-hero.j-head .eds-c-hero__bg-overlay, .eds-c-hero.oscr-hero .eds-c-hero__bg-overlay { display: none; }
+.eds-c-hero.j-head .eds-c-hero__subtitle, .eds-c-hero.j-head .eds-c-hero__title { text-shadow: none; }
+.eds-c-hero.j-head .eds-c-hero__title, .eds-c-hero.oscr-hero .eds-c-hero__title { color: $j-ink; font-size: 2.25rem; line-height: 1.2; max-width: 30em; }
+.eds-c-hero.j-head .eds-c-hero__subtitle, .eds-c-hero.oscr-hero .eds-c-hero__subtitle { color: $j-grey; font-family: 'Lora', Georgia, serif; font-size: 1.1875rem; max-width: 46em; }
+.eds-c-hero.oscr-hero .eds-c-hero__metadata-list-text, .eds-c-hero.oscr-hero .eds-c-hero__metadata-list-description { color: $j-ink; }
+.eds-c-hero.j-head .eds-c-breadcrumbs__link, .eds-c-hero.oscr-hero .eds-c-breadcrumbs__link,
+.eds-c-hero.j-head .eds-c-breadcrumbs__item, .eds-c-hero.oscr-hero .eds-c-breadcrumbs__item { color: $j-blue; }
+.eds-c-hero.j-head .eds-c-hero__content, .eds-c-hero.oscr-hero .eds-c-hero__content { padding-top: 28px; padding-bottom: 28px; }
+.eds-c-hero.j-head .eds-c-hero__container, .eds-c-hero.oscr-hero .eds-c-hero__container { max-width: 1200px; margin: 0 auto; padding-left: 24px; padding-right: 24px; box-sizing: border-box; }
+// The fixed pages: one narrow column of long text (about 70 characters a line).
+.j-page { padding-top: 8px; }
+.j-prose { max-width: 44em; font-family: 'Lora', Georgia, serif; font-size: 1.1875rem; line-height: 1.6; }
+.j-prose p, .j-prose li { max-width: none; }
+.j-prose .section-title { font-size: 1.625rem; margin-top: 40px; }
+.j-prose .j-h3 { font-size: 1.25rem; margin: 28px 0 8px; }
+.j-prose .j-list { padding-left: 1.4em; }
+.j-prose .j-list li { margin: 0 0 8px; }
+.j-prose a { color: $j-blue; }
+.j-prose code { font-size: .85em; background: $j-pale; padding: 1px 4px; }
+.j-prose .findings { font-family: 'Source Sans Pro', sans-serif; font-size: 1rem; }
+.j-table { overflow-x: auto; margin: 16px 0; }
+.j-draft { border-left: 4px solid $j-gold; background: #fbf7ea; padding: 10px 14px; margin: 24px 0 0; max-width: 46em; font-size: 1rem; }
+// The footer: Elements' footer on the night blue, then the legal line.
+.eds-c-footer { background: $j-night; color: #fff; }
+.eds-c-footer a, .eds-c-footer__link { color: #dbe6f6; }
+.eds-c-footer__heading, .eds-c-footer__title { color: #fff; font-family: 'Lora', Georgia, serif; }
+.j-legal { background: $j-night; color: #c4d3ea; font-size: .875rem; padding: 0 0 24px; }
+.j-legal .j-wrap { border-top: 1px solid #3d5f8f; padding-top: 14px; }
+.j-legal a { color: #dbe6f6; }
+@media print {
+  .j-topbar, .j-nav, .j-legal, .j-skip { display: none !important; }
+}
