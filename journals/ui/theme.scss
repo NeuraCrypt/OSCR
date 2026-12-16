@@ -260,3 +260,21 @@ main:focus { outline: none; }
 @media print {
   .j-topbar, .j-nav, .j-legal, .j-skip { display: none !important; }
 }
+
+// ---- The journal's own drawings (drawings.js, rule J-7): inline SVG figures with a caption.
+.j-drawing { margin: 28px 0 32px; }
+.j-drawing svg { display: block; width: 100%; height: auto; max-width: 980px; }
+#drawing-seal svg { max-width: 200px; }
+.j-drawing figcaption { margin-top: 10px; color: $j-ink; font-family: 'Source Sans Pro', Arial, sans-serif; font-size: 0.9375rem; }
+.j-seal { width: 110px; height: 110px; }
+.j-drawing__narrow { display: none !important; }
+@media (max-width: 640px) {
+  .j-drawing__wide { display: none !important; }
+  .j-drawing__narrow { display: block !important; max-width: 400px; }
+}
+// The figure of the reviewed paper (CC BY or CC0 only, figures.ts) and the map of a report (map.ts).
+.j-paper-figure { margin: 24px 0; }
+.j-paper-figure img { display: block; max-width: 100%; height: auto; border: 1px solid $j-line; }
+.j-paper-figure figcaption { margin-top: 8px; color: $j-grey; font-size: 0.9375rem; }
+.j-paper-figure__label { font-weight: 700; color: $j-ink; }
+.j-map img { display: block; width: 100%; height: auto; border: 1px solid $j-line; }

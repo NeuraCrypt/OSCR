@@ -376,8 +376,9 @@ def main(argv: list[str] | None = None) -> int:
 
     jo = sp.add_parser("journals", help="OSCR Journals: deposit = a Zenodo DOI for each level-2 report (sandbox by "
                                         "default); upload = send review dossiers to the journals; intake = the "
-                                        "papers authors submitted, read and turned into dossiers")
-    jo.add_argument("action", choices=["deposit", "upload", "intake"])
+                                        "papers authors submitted, read and turned into dossiers, then figures; figures = the "
+                                        "first figure of each report's CC BY or CC0 paper")
+    jo.add_argument("action", choices=["deposit", "upload", "intake", "figures"])
     jo.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"))
     jo.add_argument("files", nargs="*", help="upload: the dossier files (`oscr findings dossier --out`)")
     jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
@@ -796,6 +797,20 @@ def main(argv: list[str] | None = None) -> int:
         elif a.command == "journals" and a.action == "intake":
             from . import journalsintake
             print(json.dumps(journalsintake.intake(a.url, a.findings_db)))
+            # Then the figures of the reports published since (hourly too); OSCR_JOURNALS_FIGURES=0 stops it.
+            if cfg.get("OSCR_JOURNALS_FIGURES", "1") != "0":
+                import subprocess
+
+                import httpx
+
+                from . import journalsfigure
+                try:
+                    print(json.dumps(journalsfigure.figures(a.url)))
+                except (httpx.HTTPError, OSError, ValueError, subprocess.SubprocessError) as e:
+                    print(f"journals figures: {e}")
+        elif a.command == "journals" and a.action == "figures":
+            from . import journalsfigure
+            print(json.dumps(journalsfigure.figures(a.url)))
         elif a.command == "journals" and a.action == "upload":
             from . import journalsdoi
             if not a.files:

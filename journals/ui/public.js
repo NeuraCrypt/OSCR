@@ -51,6 +51,17 @@
       ? 'The mean of the reviewers\' scores, out of 100.' + (r.agreement != null ? ' The reviewers gave the same answer to ' + r.agreement + ' % of the questions they could both judge.' : '')
       : 'A machine-checked report has no reviewers\' score.';
     $('report-summary').textContent = r.summary;
+    if (r.map) { $('report-map').src = r.map; $('report-map').alt = 'Map of report ' + r.id + ': the settings the paper states and the files of the code that set them. The table below gives the same facts.'; }
+    if (r.figure) {
+      $('report-figure-img').src = r.figure.url;
+      $('report-figure-img').alt = r.figure.alt;
+      $('report-figure-img').width = r.figure.width;
+      $('report-figure-img').height = r.figure.height;
+      $('report-figure-label').textContent = r.figure.label ? r.figure.label + '.' : '';
+      $('report-figure-credit').textContent = r.figure.credit;
+      $('report-figure-source').href = r.figure.source_url;
+      $('report-figure').hidden = false;
+    }
     $('report-editor').textContent = 'Signed by the editor ' + r.editor.name + ' (ORCID ' + r.editor.orcid + '), published on ' + J.date(r.published_at) + '.';
     const body = $('report-facts');
     for (const f of r.facts) {

@@ -1,7 +1,8 @@
 // What anyone may read, without signing in: the published reports, their badge, and the people who review.
 //
 //   GET /api/reports?page=1                 the latest reports, 50 a page
-//   GET /api/reports/<OSCR-CR-YYYY-NNNN>    one report, as it was frozen at publication
+//   GET /api/reports/<OSCR-CR-YYYY-NNNN>    one report, as it was frozen at publication, with its figure
+//                                           (figures.ts) and the address of its map (map.ts)
 //   GET /api/reports/by-doi/<doi>           the report of a paper, by its DOI
 //   GET /api/team                           reviewers in term and alumni who chose to be listed, by cohort
 //   GET /api/stats                          the public figures: reports, reviewers, cohorts, agreement
@@ -9,6 +10,7 @@
 //   GET /badge/<OSCR-CR-YYYY-NNNN>.svg      the report's badge, for the repository's README
 
 import type { D1Database } from "./env.ts";
+import { figureOf } from "./figures.ts";
 
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Access-Control-Allow-Origin": "*" };
 
@@ -26,7 +28,7 @@ export async function reports(db: D1Database, url: URL): Promise<Response> {
   const rows = await db
     .prepare(
       "SELECT id, doi, level, score, published_at, json_extract(body, '$.paper.title') AS title, json_extract(body, '$.paper.journal') AS journal, " +
-        "json_extract(body, '$.summary') AS summary FROM reports ORDER BY published_at DESC LIMIT 50 OFFSET ?",
+        "json_extract(body, '$.summary') AS summary, EXISTS (SELECT 1 FROM figures f WHERE f.report_id = reports.id) AS figure FROM reports ORDER BY published_at DESC LIMIT 50 OFFSET ?",
     )
     .bind((page - 1) * 50)
     .all();
@@ -38,7 +40,7 @@ export async function report(db: D1Database, id: string): Promise<Response> {
   if (!REPORT_ID.test(id)) return missing("No such report.");
   const row = await db.prepare("SELECT body, zenodo_doi FROM reports WHERE id = ?").bind(id).first<{ body: string; zenodo_doi: string }>();
   if (!row) return missing("No such report.");
-  return publicJson({ ...JSON.parse(row.body), zenodo_doi: row.zenodo_doi });
+  return publicJson({ ...JSON.parse(row.body), zenodo_doi: row.zenodo_doi, figure: await figureOf(db, id), map: `/reports/${id}/map.svg` });
 }
 
 export async function reportByDoi(db: D1Database, doi: string): Promise<Response> {

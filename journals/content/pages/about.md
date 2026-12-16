@@ -19,6 +19,8 @@ Each review asks four questions about one paper and its code. Does the code do w
 4. An editor reads the reviews side by side, writes a summary and signs the report.
 5. The report is published here, with a certificate, a badge for the code's repository and, for a peer-reviewed report, a DOI from Zenodo.
 
+{{drawing:steps}}
+
 The full method, with the questions and the score, is in [the review standard](/standard.html).
 
 ## What is new here

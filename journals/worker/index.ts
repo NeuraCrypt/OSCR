@@ -12,6 +12,8 @@ import { editor } from "./editor.ts";
 import { now, type JournalsEnv } from "./env.ts";
 import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
 import { macDossier, macZenodo } from "./mac.ts";
+import { macFigure, macFigureRemove, servedFigure } from "./figures.ts";
+import { reportMapResponse } from "./map.ts";
 import { create as submitCreate, info as submitInfo, macClose, macFile, macList, mine as mySubmissions, upload as submitUpload } from "./submit.ts";
 import { badge, feed, report, reportByDoi, reports, stats, team } from "./public.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
@@ -57,6 +59,10 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   const b = /^\/badge\/(OSCR-CR-\d{4}-\d{4})\.svg$/.exec(path);
   if (b) return ready(env) ? badge(env.JOURNALS, b[1], NAME) : problem(503, "not_configured", "The journals are not set up yet.");
   if (path === "/feed.xml" && get) return ready(env) ? feed(env.JOURNALS, url.origin, NAME) : problem(503, "not_configured", "The journals are not set up yet.");
+  const m = /^\/reports\/(OSCR-CR-\d{4}-\d{4})\/map\.svg$/.exec(path);
+  if (m && get) return ready(env) ? reportMapResponse(env.JOURNALS!, m[1]) : problem(503, "not_configured", "The journals are not set up yet.");
+  const fg = /^\/figures\/(OSCR-CR-\d{4}-\d{4})$/.exec(path);
+  if (fg && get) return servedFigure(env, fg[1]);
   if (!path.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
 
   if (path === "/api/auth/orcid/start" && get) return start(request, env, url, t);
@@ -67,6 +73,8 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (!ready(env)) return problem(503, "not_configured", "The journals are not set up yet.");
   if (path === "/api/mac/zenodo" && request.method === "POST") return macZenodo(request, env);
   if (path === "/api/mac/dossier" && request.method === "POST") return macDossier(request, env, t);
+  if (path === "/api/mac/figure" && request.method === "POST") return macFigure(request, env, t);
+  if (path === "/api/mac/figure/remove" && request.method === "POST") return macFigureRemove(request, env);
   if (path === "/api/mac/submissions" && get) return macList(request, env);
   const macSub = /^\/api\/mac\/submission\/(\d+)\/(file|close)$/.exec(path);
   if (macSub && macSub[2] === "file" && get) return macFile(request, env, Number(macSub[1]), t);

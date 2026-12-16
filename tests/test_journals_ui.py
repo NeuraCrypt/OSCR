@@ -235,3 +235,22 @@ def test_fixed_pages_pass_the_style_signs_check():
 def test_the_build_stops_on_a_link_to_a_page_never_built():
     build = _text("build.js")
     assert "links to files that were never built" in build and "process.exit(1)" in build
+
+
+def test_j7_drawings_carry_their_words_and_no_outside_picture():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run([node, "-e", "const d=require('./journals/ui/drawings.js');"
+                          "console.log(JSON.stringify([d.steps(), d.levels(), d.seal(false), d.seal(true)]))"],
+                         capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1], check=True)
+    for svg in json.loads(out.stdout):
+        assert 'role="img"' in svg and "<title" in svg, svg[:80]
+        assert "style=" not in svg and "<script" not in svg and "href=" not in svg
+    # Pictures come from the site itself only: no stock photo, no outside image (J-7).
+    texts = [_text("build.js"), _text("site.js"), _text("public.js")] + [f.read_text() for f in CONTENT.glob("*.md")]
+    for t in texts:
+        assert not re.search(r"<img[^>]+src=\"https?://", t)
+        assert not re.search(r"!\[[^\]]*\]\(https?://", t)
+    worker = Path(__file__).resolve().parents[1] / "journals" / "worker" / "figures.ts"
+    assert '"cc-by", "cc0"' in worker.read_text()

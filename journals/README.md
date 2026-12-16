@@ -48,6 +48,21 @@ in `journals/content/pages/`, each with a front matter (`path`, `title`, `lede`,
 it on a phone). The build stops when a page links to a file that was never built. `share.png`, the
 picture a shared link shows, is drawn by `make_share.py`.
 
+## Images (the public site's plan, phase 2)
+
+- **Drawings** (`journals/ui/drawings.js`): the five steps, the four levels and the seal, inline SVG written at
+  build time with the page's fonts, a title and a description for screen readers, and a tall version of the
+  steps for a phone. A content page places one with `{{drawing:steps}}` on its own line.
+- **The map of a report** (`journals/worker/map.ts`, `/reports/<id>/map.svg`): the settings the paper states on
+  the left, the code's files on the right; blue line, same value; orange line and box, a different value;
+  dotted line, only in the code; no line, not found. Problems first, then the matches grouped by file.
+- **The figure of the reviewed paper** (`journals/worker/figures.ts`, migration `0004_figures.sql`,
+  `oscr/journalsfigure.py`): only CC BY or CC0, read from the article's own licence; the Mac takes the first
+  figure from Europe PMC's open-access copy, resizes it with macOS's `sips` (at most 1200 pixels wide and
+  700 KB) and sends it with its token; one a report, in Workers KV, served at `/figures/<id>` with its credit
+  line. `oscr journals intake` runs `oscr journals figures` after the submissions (`OSCR_JOURNALS_FIGURES=0`
+  stops it).
+
 ## Building
 
 ```

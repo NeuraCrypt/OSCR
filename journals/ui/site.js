@@ -79,8 +79,9 @@ function pageHead(R, name, title, lede, crumbs, extra = {}) {
 }
 
 // ------------------------------------------------------------------------------------------- Markdown
+const { DRAWINGS } = require('./drawings.js');
 // The fixed pages are Markdown files with a few lines of front matter. Only what the pages use: headings (## and
-// ###), paragraphs, lists (- and 1.), tables, **bold**, *italic*, `code`, [links](url) and {#id} on a heading.
+// ###), {{drawing:name}} on its own line (drawings.js), paragraphs, lists (- and 1.), tables, **bold**, *italic*, `code`, [links](url) and {#id} on a heading.
 // Every text is escaped first: a page can hold no markup of its own.
 function inline(s) {
   let t = esc(s);
@@ -99,6 +100,13 @@ function markdown(src) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { flush(); i++; continue; }
+    const d = /^\{\{drawing:([\w-]+)\}\}\s*$/.exec(line);
+    if (d) {
+      flush();
+      if (!DRAWINGS[d[1]]) throw new Error('no drawing named ' + d[1]);
+      out.push(DRAWINGS[d[1]]());
+      i++; continue;
+    }
     const h = /^(#{2,3})\s+(.*?)(?:\s+\{#([\w-]+)\})?\s*$/.exec(line);
     if (h) {
       flush();

@@ -7,6 +7,8 @@ draft: no
 ---
 ## The four levels
 
+{{drawing:levels}}
+
 | Level | Name | What was checked | By whom | Open today |
 | --- | --- | --- | --- | --- |
 | 1 | Machine-checked | Every value the paper states, compared with the code. The authors' answers. | The machine, then an editor who signs. | Yes |
@@ -23,11 +25,17 @@ Levels 3 and 4 need the journal to run the authors' code. The Open Scientific Co
 
 [What you receive](/authors/what-you-receive/) describes each of these.
 
+## The seal
+
+The certificate of a level-2 report carries the journal's seal.
+
+{{drawing:seal}}
+
 ## The badge
 
 The badge is a small picture that the authors add to their repository's README. It says the journal's name, the level, and the score for level 2. It links to the report.
 
-A badge is drawn by the journal's server each time someone looks at it. If a report is ever corrected or withdrawn, every copy of its badge shows the change.
+A badge is drawn by the journal's server each time someone looks at it.
 
 The badge of a report lives at this address, with the report's number:
 

@@ -84,8 +84,10 @@ write('report.html', page('Report (' + NAME + ')', `<div class="u-container">${s
 <p id="report-id" class="review-kicker"></p><h1 id="report-title" class="app-title"></h1>
 <p class="app-meta"><a id="report-doi" rel="noopener"></a>. <span id="report-level"></span></p>
 <div class="layout"><div>
+<figure id="report-figure" class="j-paper-figure" hidden><img id="report-figure-img" alt=""><figcaption><span id="report-figure-label" class="j-paper-figure__label"></span> <span id="report-figure-credit"></span> <a id="report-figure-source" rel="noopener">Source</a></figcaption></figure>
 <h2 class="section-title">The editor's summary</h2><p id="report-summary"></p><p id="report-editor" class="app-meta"></p>
 <h2 class="section-title">What the machine compared</h2>
+<figure class="j-drawing j-map"><img id="report-map" alt="" width="960"><figcaption>The map of this report: on the left, the settings the paper states; on the right, the files of the code that set them. A blue line means the same value, an orange line a different value. The table below gives the same facts.</figcaption></figure>
 <table class="findings"><thead><tr><th>Setting</th><th>The paper says</th><th>The code does</th><th>Verdict</th></tr></thead><tbody id="report-facts"></tbody></table>
 <section id="report-replies-section"><h2 class="section-title">The authors' answers</h2><ul id="report-replies"></ul></section>
 <section id="report-reviews-section"><h2 class="section-title">The signed reviews</h2><div id="report-reviews"></div></section>
