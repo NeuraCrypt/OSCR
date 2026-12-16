@@ -61,17 +61,38 @@ const reportCard = '<template id="report-card"><li class="app-report">' + R('eds
   summary: 'SUMMARY', metadata: [{ title: 'Level', text: 'LEVEL' }, { title: 'Score', text: 'SCORE' }, { title: 'Published', text: 'DATE' }] }) + '</li></template>';
 const button = (text, opts = {}) => R('eds-c-button', Object.assign({ text, template: 'eds-c-buttonPlain' }, opts));
 
-// ---- The home page: the latest real reports (none until the first is published), and how a review works.
-const how = `<h2 class="section-title" id="how">How a review works</h2><ol class="app-steps">
-<li>The machine reads the paper and its code. It compares every value the paper states (filters, epochs, baseline, ICA, statistics thresholds) with the value the code sets, and writes each finding with its evidence: the paper's sentence and the code's lines.</li>
-<li id="authors">The authors see the findings first. They have 14 days to answer each one. If the code needs a fix, they make it in their own repository: the journals never change anyone's code.</li>
-<li>At least two reviewers, each alone, read the findings and the authors' answers. They mark a finding when the machine is wrong. They answer the questions only a researcher can answer: does a difference change a result, is a step missing, is the statistical method right, can the analysis be redone. Each answer needs a written reason, and each review ends with an assessment signed with the reviewer's name.</li>
-<li>An editor reads the reviews side by side and signs the report. The report is published here, with its number, its score, the signed reviews and a badge for the code's README.</li></ol>`;
-const home = hero(NAME, 'Independent, signed peer review of the link between a paper and its code. The machine prepares the evidence in the open; human reviewers judge it and sign.', {
-  buttons: [{ linkUrl: '/reports.html', text: 'Read the reports', template: 'eds-c-buttonPlain' }, { linkUrl: '/submit.html', text: 'Submit a paper', variant: 'secondary', template: 'eds-c-buttonPlain' }, { linkUrl: '/apply.html', text: 'Apply to review', variant: 'secondary', template: 'eds-c-buttonPlain' }] })
- + `<div class="u-container"><p id="home-stats" class="app-figures" hidden></p><h2 class="section-title">Latest code review reports</h2><ul id="home-reports" class="app-reports"></ul>
-<p id="home-none" class="app-meta" hidden>No report is published yet. The first reports come from a pilot on EEG and MEG papers whose authors agree to take part. <a href="/example-report.html">See what a report looks like</a>.</p>
-${how}<p><a href="/review.html">Try the review page on an invented example</a>.</p></div>` + reportCard;
+// ---- The home page (the public site's plan, phase 3): the latest report with its picture, six more, the five
+// steps, the doors for authors and reviewers, the figures, the feeds. A block with nothing to show stays hidden;
+// with no report yet, the first block says the first reports are in review.
+const DRAW = require('./drawings.js');
+const home = `<h1 class="u-visually-hidden">${NAME}</h1><div class="u-container j-home">
+<section class="j-featured" id="home-featured" aria-labelledby="featured-link" hidden>
+<a class="j-featured__media" id="featured-media" tabindex="-1" aria-hidden="true"><img id="featured-img" alt=""></a>
+<div class="j-featured__text"><p class="j-kicker">The latest report</p><h2 class="j-featured__title"><a id="featured-link"></a></h2>
+<p id="featured-journal" class="j-featured__journal"></p><p id="featured-summary" class="j-featured__summary"></p>
+<dl class="j-featured__meta"><div><dt>Level</dt><dd id="featured-level"></dd></div><div><dt>Score</dt><dd id="featured-score"></dd></div><div><dt>Published</dt><dd id="featured-date"></dd></div></dl>
+<p id="featured-credit" class="j-credit" hidden></p></div></section>
+<section class="j-featured j-featured--empty" id="home-first" aria-labelledby="home-first-title">
+<div class="j-featured__seal">${DRAW.seal(true)}</div>
+<div class="j-featured__text"><p class="j-kicker">The first reports</p><h2 class="j-featured__title" id="home-first-title">The first reports are in review</h2>
+<p class="j-featured__summary">The first reviews are on EEG and MEG papers whose code is public. Each report will be published here, signed by its reviewers and its editor, free to read under CC BY 4.0.</p>
+<p><a href="/example-report.html">See what a report looks like</a> (an invented example) or <a href="/standard.html">read the review standard</a>.</p></div></section>
+<section id="home-more" class="j-block" aria-labelledby="home-more-title" hidden><h2 class="section-title" id="home-more-title">More reports</h2><ul id="home-reports" class="app-reports j-cards"></ul>
+<p class="j-more"><a href="/reports.html">All reports</a></p></section>
+<section class="j-block" aria-labelledby="how"><h2 class="section-title" id="how">How a review works</h2>${DRAW.steps()}
+<p class="j-more"><a href="/standard.html">The review standard, with the questions and the score</a>. <a href="/review.html">Try the review page on an invented example</a>.</p></section>
+<section class="j-block j-doors" aria-label="For authors and for reviewers">
+<div class="j-door"><h2 class="j-door__title">For authors</h2><p>Have the link between your paper and its code reviewed, for free. You see every finding first and answer it. You receive a signed report, a certificate and a badge for your repository.</p>
+<p class="j-door__actions"><a class="eds-c-button eds-c-button--primary" href="/submit.html">Submit a paper</a> <a href="/authors/guide/">The guide for authors</a></p></div>
+<div class="j-door"><h2 class="j-door__title">For reviewers</h2><p>Review how other labs turn their Methods into code. Your reviews are signed with your name and ORCID iD and published with each report. PhD students and postdocs are welcome.</p>
+<p class="j-door__actions"><a class="eds-c-button eds-c-button--primary" href="/apply.html">Apply to review</a> <a href="/reviewers/guide/">The guide for reviewers</a></p></div></section>
+<section id="home-figures" class="j-block" aria-labelledby="home-figures-title" hidden><h2 class="section-title" id="home-figures-title">The journal in figures</h2>
+<dl class="j-figures"><div><dt>Reports published</dt><dd id="fig-reports"></dd><dd id="fig-reports-note" class="j-figures__note"></dd></div><div><dt>Signed reviews</dt><dd id="fig-reviews"></dd></div>
+<div><dt>Reviewers</dt><dd id="fig-reviewers"></dd><dd id="fig-reviewers-note" class="j-figures__note"></dd></div><div><dt>Mean agreement between reviewers</dt><dd id="fig-agreement"></dd><dd class="j-figures__note">Share of the questions two reviewers answered the same way</dd></div></dl>
+<p class="app-meta">Counted from the journal's own database each time this page is opened. <a href="/about/metrics/">What each figure means</a>.</p></section>
+<section class="j-block j-follow" aria-labelledby="home-follow"><h2 class="j-follow__title" id="home-follow">Follow new reports</h2>
+<p>Every new report as an <a href="/feed.xml">Atom feed</a>, for a feed reader. Other ways to follow are on the <a href="/alerts/">alerts page</a>.</p></section>
+</div>` + reportCard;
 write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public.js'] }));
 
 // ---- All the reports, 50 a page.

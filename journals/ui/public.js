@@ -5,12 +5,15 @@
   const J = window.journals, $ = (id) => document.getElementById(id);
   const STATUS = { match: 'Same', gap: 'Different', not_found: 'The paper\'s value was not found in the code', missing: 'No code found', undocumented: 'Not stated in the paper' };
 
+  /** The address of a report's page. */
+  const reportHref = (id) => '/report.html?id=' + encodeURIComponent(id);
+
   // A report in a list: Elements' card (the template in the page), its texts set one by one.
   function card(r) {
     const li = $('report-card').content.firstElementChild.cloneNode(true);
     li.querySelector('.eds-c-card-composable__label').textContent = 'Code review report ' + r.id;
     const a = li.querySelector('.eds-c-card-composable__title a');
-    a.href = '/report.html?id=' + encodeURIComponent(r.id);
+    a.href = reportHref(r.id);
     a.textContent = r.title || r.doi;
     const summary = li.querySelector('.eds-c-card-composable__summary');
     summary.textContent = r.summary ? (r.summary.length > 260 ? r.summary.slice(0, 257) + '...' : r.summary) : '';
@@ -123,11 +126,57 @@
     $('cert-in').hidden = false;
   }
 
+  // The home page: the latest report with its picture (the paper's figure when it is CC BY or CC0, otherwise the
+  // report's map), then six more as cards. No report yet: the "first reports are in review" block stays.
+  async function home() {
+    const res = await J.api('/api/reports?page=1');
+    const list = (res.ok && res.data.reports) || [];
+    if (!list.length) return;
+    const r = list[0];
+    const one = await J.api('/api/reports/' + encodeURIComponent(r.id));
+    const full = one.ok ? one.data : null;
+    const href = reportHref(r.id);
+    $('featured-link').textContent = r.title || r.doi;
+    $('featured-link').href = href;
+    $('featured-media').href = href;
+    $('featured-journal').textContent = 'Code review report ' + r.id + (r.journal ? '. The paper: ' + r.journal : '') + '.';
+    $('featured-summary').textContent = r.summary ? (r.summary.length > 420 ? r.summary.slice(0, 417) + '...' : r.summary) : '';
+    $('featured-level').textContent = r.level === 2 ? '2, code peer reviewed' : '1, machine-checked';
+    $('featured-score').textContent = r.score != null ? r.score + ' / 100' : 'none at level 1';
+    $('featured-date').textContent = J.date(r.published_at);
+    const img = $('featured-img');
+    if (full && full.figure) {
+      img.src = full.figure.url; img.width = full.figure.width; img.height = full.figure.height;
+      $('featured-credit').textContent = full.figure.credit;
+      $('featured-credit').hidden = false;
+    } else {
+      img.src = '/reports/' + encodeURIComponent(r.id) + '/map.svg';
+      $('featured-media').classList.add('j-featured__media--map');
+    }
+    $('home-featured').hidden = false;
+    $('home-first').hidden = true;
+    const more = $('home-reports');
+    for (const x of list.slice(1, 7)) more.append(card(x));
+    $('home-more').hidden = more.children.length === 0;
+  }
+
   // The public figures, counted by the journals from their own rows.
   async function figures() {
     const res = await J.api('/api/stats');
     if (!res.ok) return;
     const f = res.data, box = $('home-stats');
+    if (!box) {
+      // The home page's figures block: shown once a report is published.
+      if (!f.reports) return;
+      $('fig-reports').textContent = String(f.reports);
+      $('fig-reports-note').textContent = f.level2 + ' peer reviewed, ' + f.level1 + ' machine-checked';
+      $('fig-reviews').textContent = String(f.reviews);
+      $('fig-reviewers').textContent = String(f.reviewers);
+      $('fig-reviewers-note').textContent = 'in ' + f.cohorts + ' cohort' + (f.cohorts === 1 ? '' : 's') + (f.alumni ? ', and ' + f.alumni + ' alumni' : '');
+      $('fig-agreement').textContent = f.mean_agreement != null ? f.mean_agreement + ' %' : 'not yet measured';
+      $('home-figures').hidden = false;
+      return;
+    }
     const parts = [f.reports + ' report' + (f.reports === 1 ? '' : 's') + ' published (' + f.level2 + ' peer reviewed, ' + f.level1 + ' machine-checked)',
       f.reviews + ' signed review' + (f.reviews === 1 ? '' : 's'), f.reviewers + ' reviewer' + (f.reviewers === 1 ? '' : 's') + ' in ' + f.cohorts + ' cohort' + (f.cohorts === 1 ? '' : 's')];
     if (f.mean_agreement != null) parts.push('reviewers agree on ' + f.mean_agreement + ' % of questions on average');
@@ -159,7 +208,7 @@
   }
 
   const page = document.body.dataset.page;
-  if (page === 'home') { latest('home-reports', 'home-none'); figures(); }
+  if (page === 'home') { home(); figures(); }
   if (page === 'reports') latest('all-reports', 'all-none', Number(new URLSearchParams(location.search).get('page')) || 1);
   if (page === 'report') report(new URLSearchParams(location.search).get('id') || '');
   if (page === 'team') team();

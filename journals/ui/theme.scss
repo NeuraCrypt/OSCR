@@ -278,3 +278,49 @@ main:focus { outline: none; }
 .j-paper-figure figcaption { margin-top: 8px; color: $j-grey; font-size: 0.9375rem; }
 .j-paper-figure__label { font-weight: 700; color: $j-ink; }
 .j-map img { display: block; width: 100%; height: auto; border: 1px solid $j-line; }
+
+// ---- The home page (the public site's plan, phase 3).
+.j-home { padding-top: 32px; padding-bottom: 16px; }
+.j-kicker { margin: 0 0 6px; color: $j-blue; font-family: 'Source Sans Pro', Arial, sans-serif; font-weight: 700; font-size: 0.9375rem; }
+.j-featured { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 32px; align-items: start; padding-bottom: 32px; border-bottom: 1px solid $j-line; }
+.j-featured[hidden] { display: none; }
+.j-featured__media { display: block; background: #fff; border: 1px solid $j-line; }
+.j-featured__media img { display: block; width: 100%; height: auto; }
+.j-featured__media--map { padding: 12px; }
+.j-featured__title { margin: 0 0 10px; font-family: 'Lora', Georgia, serif; font-size: 2rem; line-height: 1.2; }
+.j-featured__title a { color: $j-ink; text-decoration: none; }
+.j-featured__title a:hover, .j-featured__title a:focus { text-decoration: underline; }
+.j-featured__journal { margin: 0 0 12px; color: $j-grey; font-size: 0.9375rem; }
+.j-featured__summary { font-family: 'Lora', Georgia, serif; font-size: 1.125rem; line-height: 1.55; }
+.j-featured__meta { display: flex; flex-wrap: wrap; gap: 24px; margin: 16px 0 0; }
+.j-featured__meta dt { color: $j-grey; font-size: 0.875rem; }
+.j-featured__meta dd { margin: 0; font-weight: 700; }
+.j-featured--empty { grid-template-columns: 140px minmax(0, 1fr); }
+.j-featured__seal svg { width: 130px; height: 130px; }
+.j-credit { margin-top: 12px; color: $j-grey; font-size: 0.875rem; }
+.j-block { padding: 32px 0; border-bottom: 1px solid $j-line; }
+.j-block[hidden] { display: none; }
+.j-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.j-more { margin: 16px 0 0; }
+.j-doors { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.j-door { background: $j-pale; border-top: 4px solid $j-blue; padding: 20px 24px; }
+.j-door__title { margin: 0 0 10px; font-family: 'Lora', Georgia, serif; font-size: 1.5rem; }
+.j-door__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 16px 0 0; }
+.j-door__actions .eds-c-button--primary, .j-door__actions .eds-c-button--primary:visited { background-color: $j-blue; border-color: $j-blue; color: #fff; }
+.j-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0 0 12px; }
+.j-figures div { border-left: 3px solid $j-blue; padding: 4px 12px; }
+.j-figures dt { color: $j-grey; font-size: 0.9375rem; }
+.j-figures dd { margin: 4px 0 0; font-family: 'Lora', Georgia, serif; font-size: 1.375rem; font-weight: 700; }
+.j-follow { border-bottom: 0; }
+.j-follow__title { margin: 0 0 8px; font-family: 'Lora', Georgia, serif; font-size: 1.25rem; }
+@media (max-width: 900px) {
+  .j-featured, .j-doors { grid-template-columns: 1fr; }
+  .j-cards { grid-template-columns: 1fr; }
+  .j-figures { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 520px) {
+  .j-featured--empty { grid-template-columns: 1fr; }
+  .j-figures { grid-template-columns: 1fr; }
+}
+.j-figures dd.j-figures__note { margin-top: 2px; font-family: 'Source Sans Pro', Arial, sans-serif; font-size: 0.875rem; font-weight: 400; color: $j-grey; }
+.j-block .j-drawing svg { max-width: 100%; }
