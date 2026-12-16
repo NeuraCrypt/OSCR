@@ -52,7 +52,7 @@ const render = (file, { title, body, opts }, built) => `<!DOCTYPE html><html lan
   + `<link rel="icon" href="/favicon.png"><meta property="og:site_name" content="${NAME}"><meta property="og:title" content="${SITE.esc(opts.ogTitle || title)}"><meta property="og:image" content="/share.png">`
   + `<link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" title="${NAME}: reports" href="/feed.xml">${opts.head || ''}</head><body${opts.page ? ` data-page="${opts.page}"` : ''}>${sprite}
 ${opts.note === undefined ? '' : opts.note}
-${SITE.masthead(NAME, TAGLINE, built, file)}<main id="main" tabindex="-1">${body}</main>${footerFor(built)}${SITE.legalLine(NAME, built)}<script src="/nav.js"></script>${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
+${SITE.masthead(NAME, TAGLINE, built, opts.current || file)}<main id="main" tabindex="-1">${body}</main>${footerFor(built)}${SITE.legalLine(NAME, built)}<script src="/nav.js"></script>${(opts.scripts || []).map((s) => `<script src="/${s}"></script>`).join('')}${opts.tail || ''}</body></html>`;
 const write = (file, p) => { if (typeof p === 'string') { fs.mkdirSync(path.dirname(path.join(OUT, file)), { recursive: true }); fs.writeFileSync(path.join(OUT, file), p); } else PENDING.push([file, p]); };
 const say = (id) => `<p id="${id}" class="app-say" role="status" hidden></p>`;
 const hero = (title, subtitle, extra = {}) => R('eds-c-hero-basic', Object.assign({ bgColor: 'j-head', title: { headingLevel: '1', text: title }, subtitle }, extra));
@@ -97,27 +97,34 @@ write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public
 
 // ---- All the reports, 50 a page.
 write('reports.html', page('Reports (' + NAME + ')', hero('Code review reports', 'Every report published by ' + NAME + ', the latest first. A report is frozen when it is published.')
- + `<div class="u-container"><ul id="all-reports" class="app-reports"></ul><p id="all-none" class="app-meta" hidden>No report is published yet.</p>
+ + `<div class="u-container"><nav class="j-filter" aria-label="Show"><ul><li><a href="/reports.html" data-level="">All levels</a></li><li><a href="/reports.html?level=2" data-level="2">Level 2, code peer reviewed</a></li><li><a href="/reports.html?level=1" data-level="1">Level 1, machine-checked</a></li></ul></nav>
+<p class="app-meta">Also: <a href="/collections/">collections</a>, <a href="/archive/">the archive</a>, <a href="/search/">search</a>.</p><ul id="all-reports" class="app-reports"></ul><p id="all-none" class="app-meta" hidden>No report is published yet.</p>
 <p class="app-pages"><a id="reports-prev" hidden>Newer reports</a> <a id="reports-next" hidden>Older reports</a></p><p class="app-meta">New reports as a feed: <a href="/feed.xml">feed.xml</a> (Atom).</p></div>` + reportCard, { page: 'reports', scripts: ['app.js', 'public.js'] }));
 
-// ---- One report (report.html?id=OSCR-CR-YYYY-NNNN), filled from the API.
-write('report.html', page('Report (' + NAME + ')', `<div class="u-container">${say('report-say')}<div id="report-in" hidden>
-<p id="report-id" class="review-kicker"></p><h1 id="report-title" class="app-title"></h1>
-<p class="app-meta"><a id="report-doi" rel="noopener"></a>. <span id="report-level"></span></p>
-<div class="layout"><div>
-<figure id="report-figure" class="j-paper-figure" hidden><img id="report-figure-img" alt=""><figcaption><span id="report-figure-label" class="j-paper-figure__label"></span> <span id="report-figure-credit"></span> <a id="report-figure-source" rel="noopener">Source</a></figcaption></figure>
-<h2 class="section-title">The editor's summary</h2><p id="report-summary"></p><p id="report-editor" class="app-meta"></p>
-<h2 class="section-title">What the machine compared</h2>
-<figure class="j-drawing j-map"><img id="report-map" alt="" width="960"><figcaption>The map of this report: on the left, the settings the paper states; on the right, the files of the code that set them. A blue line means the same value, an orange line a different value. The table below gives the same facts.</figcaption></figure>
-<table class="findings"><thead><tr><th>Setting</th><th>The paper says</th><th>The code does</th><th>Verdict</th></tr></thead><tbody id="report-facts"></tbody></table>
-<section id="report-replies-section"><h2 class="section-title">The authors' answers</h2><ul id="report-replies"></ul></section>
-<section id="report-reviews-section"><h2 class="section-title">The signed reviews</h2><div id="report-reviews"></div></section>
-<h2 class="section-title">Sentence for the paper</h2><p id="report-sentence" class="cite"></p>
-<p id="report-zenodo" hidden>This report is archived at Zenodo: <a rel="noopener"></a>.</p>
-</div><aside><div class="panel"><h3>Score</h3><p id="report-score" class="score"></p><p id="report-score-text"></p></div>
-<div class="panel"><h3>Certificate</h3><p><a id="report-certificate">The certificate, to print or save as PDF</a></p></div>
-<div class="panel"><h3>Badge</h3><p><img id="report-badge" alt=""></p><p class="app-meta">For the code's README, in Markdown:</p><pre id="report-badge-code" class="app-code"></pre></div></aside></div></div></div>`,
-  { page: 'report', scripts: ['app.js', 'public.js'] }));
+// ---- One report: its page is written by the Worker at /reports/<id>/ (journals/worker/reportpage.ts) into this
+// shell, so that the report's words and Google Scholar's tags are in the page itself. The old report.html?id=
+// address is moved there for good by the Worker.
+write('templates/report.tmpl', page('{{TITLE}}', '{{REPORT}}', { description: '{{DESCRIPTION}}', head: '{{HEAD}}', current: 'reports.html', ogTitle: '{{TITLE}}' }));
+
+// ---- Collections, the archive and the search: read in the browser from /api/reports/all (public.js).
+// A collection gathers the reports of one field. Today the journal reviews EEG and MEG papers only, so the one
+// collection holds every report; a new field brings its own collection and its own rule here.
+const COLLECTIONS = [{ slug: 'eeg-meg', name: 'EEG and MEG', text: 'Papers that record the brain\'s electrical or magnetic activity from the scalp (electroencephalography, EEG) or above it (magnetoencephalography, MEG), and analyse it with their own code. This is the journal\'s first field: the machine knows the settings of these analyses (filters, epochs, baselines, ICA, statistics).' }];
+write('collections/index.html', page('Collections (' + NAME + ')', SITE.pageHead(R, NAME, 'Collections', 'The reports grouped by research field.', [['Reports', '/reports.html'], ['Collections', '/collections/']])
+ + `<div class="u-container j-page"><ul class="j-collections">${COLLECTIONS.map((c) => `<li><h2 class="j-door__title"><a href="/collections/${c.slug}/">${SITE.esc(c.name)}</a></h2><p>${SITE.esc(c.text)}</p><p class="app-meta" data-collection-count="${c.slug}"></p></li>`).join('')}</ul></div>`,
+ { page: 'collections', scripts: ['app.js', 'public.js'], description: 'The reports of ' + NAME + ', grouped by research field.' }));
+for (const c of COLLECTIONS) {
+  write('collections/' + c.slug + '/index.html', page(c.name + ' (' + NAME + ')', SITE.pageHead(R, NAME, c.name, c.text, [['Reports', '/reports.html'], ['Collections', '/collections/'], [c.name, '/collections/' + c.slug + '/']])
+   + `<div class="u-container j-page" data-collection="${c.slug}"><ul id="collection-reports" class="app-reports j-cards"></ul><p id="collection-none" class="app-meta" hidden>No report in this collection yet. The first reports are in review.</p></div>` + reportCard,
+   { page: 'collection', scripts: ['app.js', 'public.js'], description: 'The ' + c.name + ' reports of ' + NAME + '.' }));
+}
+write('archive/index.html', page('Archive (' + NAME + ')', SITE.pageHead(R, NAME, 'Archive', 'Every report, by year and month of publication.', [['Reports', '/reports.html'], ['Archive', '/archive/']])
+ + `<div class="u-container j-page"><div id="archive-list"></div><p id="archive-none" class="app-meta" hidden>No report is published yet. The first reports are in review.</p></div>`,
+ { page: 'archive', scripts: ['app.js', 'public.js'], description: 'Every report of ' + NAME + ', by year and month.' }));
+write('search/index.html', page('Search (' + NAME + ')', SITE.pageHead(R, NAME, 'Search the reports', 'By the paper\'s title, its journal, its DOI or the report\'s number. The search runs in your browser when you press Search.', [['Reports', '/reports.html'], ['Search', '/search/']])
+ + `<div class="u-container j-page"><form class="j-search" action="/search/" method="get" role="search"><label for="q">Words, a DOI or a report number</label><div class="j-search__row"><input id="q" name="q" type="search" maxlength="200" autocomplete="off"><button class="eds-c-button eds-c-button--primary" type="submit">Search</button></div></form>
+<p id="search-say" class="app-meta" role="status"></p><ul id="search-results" class="app-reports j-cards"></ul></div>` + reportCard,
+ { page: 'search', scripts: ['app.js', 'public.js'], description: 'Search the reports of ' + NAME + '.' }));
 
 // ---- The standard: how a review is made and scored, version 1. The questions come from the dossier format
 // (demo-dossier.json, held equal to oscr/dossier.py CARDS by a test), so the page never drifts from the code.
@@ -384,6 +391,14 @@ for (const file of BUILT) {
   }
 }
 if (broken.length) { console.error('links to files that were never built:\n  ' + broken.join('\n  ')); process.exit(1); }
+
+// The sitemap's fixed pages (the Worker adds every report, /sitemap.xml) and robots.txt. Pages for a signed-in
+// person, the review page and the shells are left out.
+const PRIVATE = /^(account|apply|author|editor|review|submit|certificate|404)\.html$|^templates\//;
+const PUBLIC_PAGES = [...BUILT].filter((f) => f.endsWith('.html') && !PRIVATE.test(f))
+  .map((f) => '/' + f.replace(/(^|\/)index\.html$/, '$1')).sort();
+fs.writeFileSync(path.join(OUT, 'site-pages.json'), JSON.stringify(PUBLIC_PAGES));
+fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nDisallow: /api/\nDisallow: /account.html\nDisallow: /editor.html\nDisallow: /review.html\nSitemap: https://journals.openscicode.org/sitemap.xml\n');
 
 // The PDF maker of the review (reviewpdf.js), loaded only when a reviewer asks for the file: pdf-lib and its
 // font reader, both MIT, pinned in package.json, with their licence.

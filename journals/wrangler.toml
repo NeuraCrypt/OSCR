@@ -16,7 +16,7 @@ binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
 # The API and the badges run the Worker's code; every page is a static asset, free and unlimited.
-run_worker_first = ["/api/*", "/badge/*", "/feed.xml", "/reports/*", "/figures/*"]
+run_worker_first = ["/api/*", "/badge/*", "/feed.xml", "/reports/*", "/figures/*", "/report.html", "/sitemap.xml"]
 
 # The emails to the authors who submit a paper (journals/worker/mail.ts): the sender here, Resend's key as
 # the secret RESEND_API_KEY. Without the key, nothing is sent and the submission page asks no address.

@@ -37,7 +37,7 @@ export const messages = {
   }),
   published: (name: string, title: string, origin: string, report: string) => ({
     subject: `${name}: the report on your paper is published`,
-    text: `The report on "${title}" is published as ${report}.\n\nRead it at ${origin}/report.html?id=${encodeURIComponent(report)}\nIts badge, for your repository's README: ${origin}/badge/${encodeURIComponent(report)}.svg` + sign(name),
+    text: `The report on "${title}" is published as ${report}.\n\nRead it at ${origin}/reports/${encodeURIComponent(report)}/\nIts badge, for your repository's README: ${origin}/badge/${encodeURIComponent(report)}.svg` + sign(name),
   }),
   closed: (name: string, title: string, origin: string, note: string) => ({
     subject: `${name}: your submission could not be reviewed`,

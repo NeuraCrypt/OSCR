@@ -324,3 +324,40 @@ main:focus { outline: none; }
 }
 .j-figures dd.j-figures__note { margin-top: 2px; font-family: 'Source Sans Pro', Arial, sans-serif; font-size: 0.875rem; font-weight: 400; color: $j-grey; }
 .j-block .j-drawing svg { max-width: 100%; }
+
+// ---- A report's own page (reportpage.ts) and the lists of reports (phase 4).
+.j-report { padding-top: 20px; padding-bottom: 40px; }
+.j-crumbs ol { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 16px; padding: 0; font-size: 0.9375rem; }
+.j-crumbs li + li::before { content: '>'; margin-right: 6px; color: $j-grey; }
+.j-crumbs a { color: $j-blue; }
+.j-report__title { margin: 0 0 12px; font-family: 'Lora', Georgia, serif; font-size: 2.25rem; line-height: 1.2; max-width: 30em; }
+.j-report__paper, .j-report__people { margin: 0 0 6px; color: $j-grey; max-width: 60em; }
+.j-tabs { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid $j-line; margin: 20px 0 8px; }
+.j-tabs ul { display: flex; flex-wrap: wrap; gap: 4px 24px; list-style: none; margin: 0; padding: 10px 0; }
+.j-tabs a { color: $j-ink; font-weight: 700; text-decoration: none; }
+.j-tabs a:hover, .j-tabs a:focus { color: $j-blue; text-decoration: underline; }
+.j-report__layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
+.j-report__main section { scroll-margin-top: 56px; }
+.j-report__summary { font-family: 'Lora', Georgia, serif; font-size: 1.125rem; line-height: 1.6; }
+.j-report__side { position: sticky; top: 64px; }
+.j-side__title { margin: 0 0 8px; font-family: 'Lora', Georgia, serif; font-size: 1.125rem; }
+.j-quote { font-style: italic; color: $j-grey; }
+.j-where { color: $j-grey; font-size: 0.875rem; word-break: break-all; }
+.j-replies { padding-left: 20px; }
+.j-replies li { margin-bottom: 10px; }
+.j-filter ul { display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; margin: 16px 0 8px; padding: 0; }
+.j-filter a[aria-current='page'] { font-weight: 700; color: $j-ink; text-decoration: none; border-bottom: 3px solid $j-blue; }
+.j-collections { list-style: none; padding: 0; }
+.j-collections li { border-top: 4px solid $j-blue; background: $j-pale; padding: 20px 24px; margin-bottom: 16px; max-width: 48em; }
+.j-archive { list-style: none; padding: 0; margin: 0 0 16px; }
+.j-archive li { padding: 8px 0; border-bottom: 1px solid $j-line; }
+.j-search { max-width: 44em; margin-bottom: 16px; }
+.j-search label { display: block; font-weight: 700; margin-bottom: 6px; }
+.j-search__row { display: flex; gap: 8px; }
+.j-search__row input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid $j-grey; font-size: 1rem; }
+.j-search .eds-c-button--primary { background-color: $j-blue; border-color: $j-blue; color: #fff; }
+@media (max-width: 900px) {
+  .j-report__layout { grid-template-columns: 1fr; }
+  .j-report__side { position: static; }
+  .j-report__title { font-size: 1.75rem; }
+}

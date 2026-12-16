@@ -25,14 +25,16 @@ const REPORT_ID = /^OSCR-CR-\d{4}-\d{4}$/;
 
 export async function reports(db: D1Database, url: URL): Promise<Response> {
   const page = Math.max(1, Math.min(1000, Number(url.searchParams.get("page")) || 1));
+  const level = Number(url.searchParams.get("level"));
+  const where = level === 1 || level === 2 ? `WHERE level = ${level} ` : "";
   const rows = await db
     .prepare(
       "SELECT id, doi, level, score, published_at, json_extract(body, '$.paper.title') AS title, json_extract(body, '$.paper.journal') AS journal, " +
-        "json_extract(body, '$.summary') AS summary, EXISTS (SELECT 1 FROM figures f WHERE f.report_id = reports.id) AS figure FROM reports ORDER BY published_at DESC LIMIT 50 OFFSET ?",
+        "json_extract(body, '$.summary') AS summary, EXISTS (SELECT 1 FROM figures f WHERE f.report_id = reports.id) AS figure FROM reports " + where + "ORDER BY published_at DESC LIMIT 50 OFFSET ?",
     )
     .bind((page - 1) * 50)
     .all();
-  const total = await db.prepare("SELECT COUNT(*) AS n FROM reports").first<{ n: number }>();
+  const total = await db.prepare("SELECT COUNT(*) AS n FROM reports " + where).first<{ n: number }>();
   return publicJson({ page, total: total?.n ?? 0, reports: rows.results });
 }
 
@@ -41,6 +43,28 @@ export async function report(db: D1Database, id: string): Promise<Response> {
   const row = await db.prepare("SELECT body, zenodo_doi FROM reports WHERE id = ?").bind(id).first<{ body: string; zenodo_doi: string }>();
   if (!row) return missing("No such report.");
   return publicJson({ ...JSON.parse(row.body), zenodo_doi: row.zenodo_doi, figure: await figureOf(db, id), map: `/reports/${id}/map.svg` });
+}
+
+/** Every report in short (the archive, the collections and the search of the site read it in the browser).
+ *  One row read a report; cached 5 minutes. */
+export async function allReports(db: D1Database): Promise<Response> {
+  const rows = await db
+    .prepare(
+      "SELECT id, doi, level, score, published_at, json_extract(body, '$.paper.title') AS title, json_extract(body, '$.paper.journal') AS journal, " +
+        "substr(json_extract(body, '$.summary'), 1, 400) AS summary FROM reports ORDER BY published_at DESC LIMIT 5000",
+    )
+    .all();
+  return publicJson({ reports: rows.results });
+}
+
+/** The sitemap: the site's fixed pages (listed by the build in site-pages.json) and every report's page. */
+export async function sitemap(db: D1Database, origin: string, pages: string[]): Promise<Response> {
+  const rows = await db.prepare("SELECT id, published_at FROM reports ORDER BY published_at DESC LIMIT 45000").all<{ id: string; published_at: number }>();
+  const url = (loc: string, t?: number) => `<url><loc>${xml(origin + loc)}</loc>${t ? `<lastmod>${new Date(t * 1000).toISOString().slice(0, 10)}</lastmod>` : ""}</url>`;
+  const body = pages.map((p) => url(p)).join("") + rows.results.map((r) => url(`/reports/${r.id}/`, r.published_at)).join("");
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`, {
+    headers: { ...HEADERS, "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+  });
 }
 
 export async function reportByDoi(db: D1Database, doi: string): Promise<Response> {
@@ -105,8 +129,8 @@ export async function feed(db: D1Database, origin: string, name: string): Promis
     .all<{ id: string; level: number; published_at: number; title: string; doi: string; summary: string }>()).results;
   const iso = (t: number) => new Date(t * 1000).toISOString();
   const updated = rows.length ? iso(rows[0].published_at) : "2026-12-14T00:00:00.000Z";
-  const entries = rows.map((r) => `<entry><id>${xml(origin)}/report.html?id=${r.id}</id><title>${xml(`Report ${r.id}: ${r.title || r.doi}`)}</title>` +
-    `<link href="${xml(origin)}/report.html?id=${r.id}"/><updated>${iso(r.published_at)}</updated>` +
+  const entries = rows.map((r) => `<entry><id>${xml(origin)}/reports/${r.id}/</id><title>${xml(`Report ${r.id}: ${r.title || r.doi}`)}</title>` +
+    `<link href="${xml(origin)}/reports/${r.id}/"/><updated>${iso(r.published_at)}</updated>` +
     `<summary>${xml(`${r.level === 2 ? "Code peer reviewed" : "Machine-checked"}. Paper doi:${r.doi}. ${r.summary ?? ""}`.slice(0, 1000))}</summary></entry>`).join("");
   const body = `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${xml(origin)}/feed.xml</id>` +
     `<title>${xml(name)}: code review reports</title><link rel="self" href="${xml(origin)}/feed.xml"/><link href="${xml(origin)}/reports.html"/>` +

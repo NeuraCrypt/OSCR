@@ -6,7 +6,7 @@
   const STATUS = { match: 'Same', gap: 'Different', not_found: 'The paper\'s value was not found in the code', missing: 'No code found', undocumented: 'Not stated in the paper' };
 
   /** The address of a report's page. */
-  const reportHref = (id) => '/report.html?id=' + encodeURIComponent(id);
+  const reportHref = (id) => '/reports/' + encodeURIComponent(id) + '/';
 
   // A report in a list: Elements' card (the template in the page), its texts set one by one.
   function card(r) {
@@ -24,8 +24,10 @@
     return li;
   }
 
-  async function latest(target, empty, page) {
-    const res = await J.api('/api/reports?page=' + (page || 1));
+  async function latest(target, empty, page, level) {
+    const lv = level === '1' || level === '2' ? level : '';
+    for (const a of document.querySelectorAll('[data-level]')) if (a.dataset.level === lv) a.setAttribute('aria-current', 'page');
+    const res = await J.api('/api/reports?page=' + (page || 1) + (lv ? '&level=' + lv : ''));
     const list = $(target);
     if (!list) return;
     list.replaceChildren();
@@ -34,74 +36,10 @@
     // The reports page: links to the newer and older pages, 50 reports a page.
     if (page && res.ok) {
       const prev = $('reports-prev'), next = $('reports-next');
-      if (page > 1) { prev.hidden = false; prev.href = '/reports.html?page=' + (page - 1); }
-      if (page * 50 < res.data.total) { next.hidden = false; next.href = '/reports.html?page=' + (page + 1); }
+      const q = lv ? '&level=' + lv : '';
+      if (page > 1) { prev.hidden = false; prev.href = '/reports.html?page=' + (page - 1) + q; }
+      if (page * 50 < res.data.total) { next.hidden = false; next.href = '/reports.html?page=' + (page + 1) + q; }
     }
-  }
-
-  async function report(id) {
-    const res = await J.api('/api/reports/' + encodeURIComponent(id));
-    if (!res.ok) { J.say($('report-say'), J.errorOf(res), false); return; }
-    const r = res.data;
-    document.title = 'Report ' + r.id + ' (' + r.name + ')';
-    $('report-id').textContent = 'Code review report ' + r.id;
-    $('report-title').textContent = r.paper.title || r.paper.doi;
-    const doi = $('report-doi');
-    if (/^10\./.test(r.paper.doi)) { doi.textContent = 'doi:' + r.paper.doi; doi.href = 'https://doi.org/' + encodeURI(r.paper.doi); } else { doi.textContent = 'Submitted to ' + r.name + ' as ' + r.paper.doi; doi.removeAttribute('href'); }
-    $('report-level').textContent = 'Level ' + r.level + ', ' + r.level_name.toLowerCase() + '.';
-    $('report-score').textContent = r.score != null ? String(r.score) : 'none';
-    $('report-score-text').textContent = r.level === 2
-      ? 'The mean of the reviewers\' scores, out of 100.' + (r.agreement != null ? ' The reviewers gave the same answer to ' + r.agreement + ' % of the questions they could both judge.' : '')
-      : 'A machine-checked report has no reviewers\' score.';
-    $('report-summary').textContent = r.summary;
-    if (r.map) { $('report-map').src = r.map; $('report-map').alt = 'Map of report ' + r.id + ': the settings the paper states and the files of the code that set them. The table below gives the same facts.'; }
-    if (r.figure) {
-      $('report-figure-img').src = r.figure.url;
-      $('report-figure-img').alt = r.figure.alt;
-      $('report-figure-img').width = r.figure.width;
-      $('report-figure-img').height = r.figure.height;
-      $('report-figure-label').textContent = r.figure.label ? r.figure.label + '.' : '';
-      $('report-figure-credit').textContent = r.figure.credit;
-      $('report-figure-source').href = r.figure.source_url;
-      $('report-figure').hidden = false;
-    }
-    $('report-editor').textContent = 'Signed by the editor ' + r.editor.name + ' (ORCID ' + r.editor.orcid + '), published on ' + J.date(r.published_at) + '.';
-    const body = $('report-facts');
-    for (const f of r.facts) {
-      const tr = J.el('tr');
-      tr.append(J.el('td', '', f.setting), J.el('td', '', f.paper_says || 'not stated'), J.el('td', '', (f.code_sets || 'not found') + (f.where ? ' (' + f.where + ')' : '')));
-      const v = J.el('td', f.status === 'match' ? 'verdict-ok' : f.status === 'gap' ? 'verdict-gap' : '', STATUS[f.status] || f.status);
-      if (f.marked_wrong) v.append(J.el('span', 'app-meta', ' (' + f.marked_wrong + ' reviewer' + (f.marked_wrong > 1 ? 's' : '') + ' said the machine was wrong)'));
-      tr.append(v);
-      body.append(tr);
-    }
-    const replies = $('report-replies');
-    const setting = Object.fromEntries(r.facts.map((f) => [f.id, f.setting]));
-    for (const a of r.author_replies) {
-      const li = J.el('li');
-      li.append(J.el('strong', '', (a.fact ? 'On ' + (setting[a.fact] || a.fact).toLowerCase() : 'On the whole dossier') + ', ' + a.author + ': '), document.createTextNode(a.text));
-      replies.append(li);
-    }
-    $('report-replies-section').hidden = !r.author_replies.length;
-    const reviews = $('report-reviews');
-    for (const v of r.reviews) {
-      const s = J.el('section', 'app-review');
-      s.append(J.el('h3', '', v.name), J.el('p', 'app-meta', 'ORCID ' + v.orcid + (v.score != null ? '. Score ' + v.score + ' / 100' : '') + '.'), J.el('p', '', v.assessment));
-      if (v.missed) s.append(J.el('p', '', 'Problems the machine missed: ' + v.missed));
-      reviews.append(s);
-    }
-    $('report-reviews-section').hidden = !r.reviews.length;
-    $('report-sentence').textContent = r.sentence;
-    if (r.zenodo_doi) {
-      const z = $('report-zenodo');
-      z.hidden = false;
-      const l = z.querySelector('a');
-      l.href = 'https://doi.org/' + encodeURI(r.zenodo_doi); l.textContent = 'doi:' + r.zenodo_doi;
-    }
-    const img = $('report-badge');
-    img.src = '/badge/' + r.id + '.svg'; img.alt = r.name + ' badge, report ' + r.id;
-    $('report-badge-code').textContent = '[![' + r.name + '](' + location.origin + '/badge/' + r.id + '.svg)](' + location.origin + '/report.html?id=' + r.id + ')';
-    $('report-in').hidden = false;
   }
 
   // The certificate: one page to print or save as PDF, every word from the frozen report.
@@ -120,7 +58,7 @@
     $('cert-people').textContent = (r.reviews.length ? 'Reviewers: ' + r.reviews.map((v) => v.name + ' (ORCID ' + v.orcid + ')').join(', ') + '. ' : '')
       + 'Editor: ' + r.editor.name + ' (ORCID ' + r.editor.orcid + ').';
     $('cert-id').textContent = 'Report ' + r.id + ', published on ' + J.date(r.published_at) + (r.zenodo_doi ? ', doi:' + r.zenodo_doi : '') + '.';
-    const check = location.origin + '/report.html?id=' + r.id;
+    const check = location.origin + reportHref(r.id);
     const a = $('cert-check');
     a.href = check; a.textContent = check;
     $('cert-in').hidden = false;
@@ -158,6 +96,56 @@
     const more = $('home-reports');
     for (const x of list.slice(1, 7)) more.append(card(x));
     $('home-more').hidden = more.children.length === 0;
+  }
+
+  // Every report in short, for the collections, the archive and the search (one request a page view).
+  async function everyReport() {
+    const res = await J.api('/api/reports/all');
+    return (res.ok && res.data.reports) || [];
+  }
+
+  // A collection gathers one field's reports. The journal reviews EEG and MEG only today: every report is in it
+  // (build.js COLLECTIONS says so); a second field will bring its rule here.
+  async function collections(page) {
+    const all = await everyReport();
+    for (const el of document.querySelectorAll('[data-collection-count]')) el.textContent = all.length + ' report' + (all.length === 1 ? '' : 's') + '.';
+    if (page !== 'collection') return;
+    const list = $('collection-reports');
+    for (const r of all) list.append(card(r));
+    $('collection-none').hidden = all.length > 0;
+  }
+
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  async function archive() {
+    const all = await everyReport();
+    const root = $('archive-list');
+    let year = '', month = '', ul = null;
+    for (const r of all) {
+      const d = new Date(r.published_at * 1000);
+      const y = String(d.getUTCFullYear()), m = MONTHS[d.getUTCMonth()];
+      if (y !== year) { year = y; month = ''; root.append(J.el('h2', 'section-title', y)); }
+      if (m !== month) { month = m; root.append(J.el('h3', 'j-h3', m + ' ' + y)); ul = J.el('ul', 'j-archive'); root.append(ul); }
+      const li = J.el('li');
+      li.append(J.link(reportHref(r.id), r.title || r.doi), J.el('span', 'app-meta', ' Report ' + r.id + ', level ' + r.level + (r.journal ? ', ' + r.journal : '') + '.'));
+      ul.append(li);
+    }
+    $('archive-none').hidden = all.length > 0;
+  }
+
+  // The search runs only when the form is sent (the address carries ?q=), in the browser, over every report.
+  async function search() {
+    const q = (new URLSearchParams(location.search).get('q') || '').trim();
+    $('q').value = q;
+    if (!q) return;
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const all = await everyReport();
+    const hits = all.filter((r) => {
+      const hay = [r.id, r.doi, r.title, r.journal, r.summary].join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+    const list = $('search-results');
+    for (const r of hits) list.append(card(r));
+    $('search-say').textContent = hits.length + ' report' + (hits.length === 1 ? '' : 's') + ' for "' + q + '", among ' + all.length + '.';
   }
 
   // The public figures, counted by the journals from their own rows.
@@ -209,8 +197,10 @@
 
   const page = document.body.dataset.page;
   if (page === 'home') { home(); figures(); }
-  if (page === 'reports') latest('all-reports', 'all-none', Number(new URLSearchParams(location.search).get('page')) || 1);
-  if (page === 'report') report(new URLSearchParams(location.search).get('id') || '');
+  if (page === 'reports') latest('all-reports', 'all-none', Number(new URLSearchParams(location.search).get('page')) || 1, new URLSearchParams(location.search).get('level') || '');
+  if (page === 'collections' || page === 'collection') collections(page);
+  if (page === 'archive') archive();
+  if (page === 'search') search();
   if (page === 'team') team();
   if (page === 'certificate') certificate(new URLSearchParams(location.search).get('id') || '');
   const cert = $('report-certificate');

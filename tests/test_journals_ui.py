@@ -156,8 +156,9 @@ def test_every_page_script_is_copied_and_every_page_link_exists():
     copied = re.search(r"for \(const js of \[(.*?)\]\)", build).group(1)
     assert set(re.findall(r"'([\w-]+\.js)'", copied)) == set(SCRIPTS)
     pages = set(re.findall(r"write\('([\w-]+\.html)'", build))
-    assert {"index.html", "reports.html", "report.html", "team.html", "account.html", "apply.html", "author.html",
+    assert {"index.html", "reports.html", "team.html", "account.html", "apply.html", "author.html",
             "editor.html", "review.html", "privacy.html", "404.html", "example-report.html"} <= pages
+    assert "report.html" not in pages, "a report has its own address, /reports/<id>/ (reportpage.ts)"
     links = set(re.findall(r"(?:url: |href=\\?[\"'])'?/([\w-]+\.html)", build))
     for name in SCRIPTS:
         links |= set(re.findall(r"'/([\w-]+\.html)", _text(name)))

@@ -313,7 +313,7 @@ test("the public figures and the Atom feed count what is published", async () =>
   assert.equal(feed.status, 200);
   assert.match(feed.headers.get("Content-Type") ?? "", /atom\+xml/);
   const text = await feed.text();
-  assert.match(text, /<entry><id>https:\/\/journals\.test\/report\.html\?id=OSCR-CR-\d{4}-0001<\/id>/);
+  assert.match(text, /<entry><id>https:\/\/journals\.test\/reports\/OSCR-CR-\d{4}-0001\/<\/id>/);
   assert.ok(text.includes("&lt;b&gt;&amp;") && !text.includes("<b>"), "every text is escaped");
 });
 

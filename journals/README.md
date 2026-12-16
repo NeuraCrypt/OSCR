@@ -63,6 +63,19 @@ picture a shared link shows, is drawn by `make_share.py`.
   line. `oscr journals intake` runs `oscr journals figures` after the submissions (`OSCR_JOURNALS_FIGURES=0`
   stops it).
 
+## Reports (the public site's plan, phase 4)
+
+- **Each report has its own address**, `/reports/OSCR-CR-YYYY-NNNN/`, written by the Worker
+  (`journals/worker/reportpage.ts`) into the built shell `templates/report.tmpl`: the whole report in the page,
+  six parts (summary, findings, the authors' answers, the reviews, cite, certificate and badge), Google
+  Scholar's `citation_*` tags, the canonical address, a plain citation and its BibTeX. The old
+  `report.html?id=` moves there for good (301). The paper's figure, when there is one, is the page's share
+  picture; otherwise `share.png`.
+- **The lists**: all reports with a level filter (`/api/reports?level=`), the collections (one today, EEG and
+  MEG), the archive by year and month, and the search, run in the browser when the form is sent, over
+  `/api/reports/all`. `/sitemap.xml` (the Worker) lists the fixed pages (`site-pages.json`, written by the
+  build) and every report; `robots.txt` points to it.
+
 ## Building
 
 ```

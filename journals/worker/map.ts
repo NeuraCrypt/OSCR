@@ -67,7 +67,7 @@ export function reportMap(id: string, facts: MapFact[]): string {
     const note = unstatedRow ? `only in the code${f.code_sets ? ": " + cut(f.code_sets, 12) : ""}` : !linked ? "value not found in the code" : f.status === "gap" && f.code_sets ? `code: ${cut(f.code_sets, 16)}` : "";
     const label = unstatedRow ? `${f.setting}: not in the paper` : `${f.setting}${f.paper_says ? ": " + f.paper_says : ""}`;
     body += `<rect x="0" y="${y - 13}" width="${leftW}" height="26" rx="4" fill="#fff" stroke="${f.status === "gap" ? ORANGE : LINE}"/>`;
-    body += `<text x="10" y="${y + 5}" font-family="${SANS}" font-size="14" fill="${INK}">${esc(cut(label, note ? 34 : 56))}</text>`;
+    body += `<text x="10" y="${y + 5}" font-family="${SANS}" font-size="14" fill="${INK}">${esc(cut(label, note ? Math.max(24, 58 - note.length) : 56))}</text>`;
     if (note) body += `<text x="${leftW - 10}" y="${y + 5}" text-anchor="end" font-family="${SANS}" font-size="13" font-weight="${f.status === "gap" ? 700 : 400}" fill="${f.status === "gap" ? ORANGE : GREY}">${esc(note)}</text>`;
     if (linked) {
       const colour = f.status === "gap" ? ORANGE : f.status === "match" ? BLUE : GREY;

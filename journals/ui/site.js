@@ -26,7 +26,7 @@ const NAV = [
 ];
 const OSCR_LINKS = [['Open Scientific Code Registry', 'https://openscicode.org/'], ['Contact', '/contact/'], ['Press and brand', '/press/'], ['Alerts', '/alerts/']];
 /** Pages a later phase of the plan writes: links to them are allowed until then (the last phase empties it). */
-const LATER = ['/contact/', '/about/metrics/', '/news/', '/alerts/', '/collections/', '/archive/', '/search/'];
+const LATER = ['/contact/', '/about/metrics/', '/news/', '/alerts/'];
 const LEGAL = [['Privacy', '/privacy.html'], ['Terms', '/terms/'], ['Accessibility', '/accessibility/']];
 
 /** The file a site path is served from ('/about/' -> 'about/index.html'; '/standard.html#honour' -> 'standard.html'). */

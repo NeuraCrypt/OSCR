@@ -1,7 +1,7 @@
 // The public site's Worker parts (plan of 2026-12-14, phase 2): the map of a report and the figure of the
 // reviewed paper (only under CC BY or CC0, sent by the Mac with its token, one a report).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { figureLicence } from "../figures.ts";
 import { fileOf, reportMap } from "../map.ts";
@@ -116,4 +116,54 @@ test("a report on a paper under a closed or NC licence takes no figure", async (
   w.env.MAC_TOKEN = TOKEN;
   const id = await published("cc by-nc");
   assert.equal((await send("/api/mac/figure", figure(id))).status, 400);
+});
+
+// The built pages, served as the Worker's ASSETS would (journals/ui/dist; `npm run build` first).
+const DIST = new URL("../../ui/dist/", import.meta.url).pathname;
+function assets() {
+  return { fetch: async (req: Request) => {
+    const p = new URL(req.url).pathname.replace(/^\//, "");
+    const file = DIST + (p === "" || p.endsWith("/") ? p + "index.html" : p);
+    return existsSync(file) ? new Response(readFileSync(file)) : new Response("missing", { status: 404 });
+  } };
+}
+
+test("a report has its own page, written by the Worker, with Google Scholar's tags and its six parts", { skip: !existsSync(DIST + "templates/report.tmpl") }, async () => {
+  w.env.ASSETS = assets();
+  const id = await published();
+  const moved = await w.browser().fetch(`/reports/${id}`);
+  assert.equal(moved.status, 301);
+  assert.equal(moved.headers.get("Location"), `/reports/${id}/`);
+  const old = await w.browser().fetch(`/report.html?id=${id}`);
+  assert.equal(old.status, 301);
+  assert.equal(old.headers.get("Location"), `/reports/${id}/`);
+  const res = await w.browser().fetch(`/reports/${id}/`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.doesNotMatch(html, /\{\{[A-Z]+\}\}/, "every placeholder is filled");
+  assert.match(html, new RegExp(`<meta name="citation_title" content="Code review report ${id}: `));
+  assert.match(html, /<meta name="citation_author" content="[^"]+">/);
+  assert.match(html, /<meta name="citation_publication_date" content="\d{4}\/\d{2}\/\d{2}">/);
+  assert.match(html, /<meta name="citation_journal_title" content="OSCR Journals">/);
+  assert.match(html, new RegExp(`<link rel="canonical" href="https://journals\\.test/reports/${id}/">`));
+  for (const part of ["summary", "findings", "answers", "reviews", "cite", "badge"]) assert.match(html, new RegExp(`<section id="${part}"`), part);
+  assert.match(html, new RegExp(`/reports/${id}/map\\.svg`));
+  assert.match(html, /@misc\{OSCR_CR_/);
+  assert.equal((html.match(/<h1[ >]/g) ?? []).length, 1, "one main title");
+  assert.doesNotMatch(html, /<script>/);
+  assert.equal((await w.browser().fetch("/reports/OSCR-CR-2099-0999/")).status, 404);
+});
+
+test("every report in short, the level filter and the sitemap", { skip: !existsSync(DIST + "site-pages.json") }, async () => {
+  w.env.ASSETS = assets();
+  const id = await published();
+  const all = await w.browser().get("/api/reports/all");
+  assert.equal(all.reports.length, 1);
+  assert.equal(all.reports[0].id, id);
+  assert.equal((await w.browser().get("/api/reports?level=2")).total, 0);
+  assert.equal((await w.browser().get("/api/reports?level=1")).total, 1);
+  const map = await (await w.browser().fetch("/sitemap.xml")).text();
+  assert.match(map, new RegExp(`<loc>https://journals\\.test/reports/${id}/</loc>`));
+  assert.match(map, /<loc>https:\/\/journals\.test\/about\/<\/loc>/);
+  assert.doesNotMatch(map, /editor\.html|account\.html|templates/);
 });

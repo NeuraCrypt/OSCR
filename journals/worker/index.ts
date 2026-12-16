@@ -15,7 +15,8 @@ import { macDossier, macZenodo } from "./mac.ts";
 import { macFigure, macFigureRemove, servedFigure } from "./figures.ts";
 import { reportMapResponse } from "./map.ts";
 import { create as submitCreate, info as submitInfo, macClose, macFile, macList, mine as mySubmissions, upload as submitUpload } from "./submit.ts";
-import { badge, feed, report, reportByDoi, reports, stats, team } from "./public.ts";
+import { allReports, badge, feed, report, reportByDoi, reports, sitemap, stats, team } from "./public.ts";
+import { oldReportAddress, reportPage } from "./reportpage.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
 
 /** The journals' name, written once (journals/ui/config.json, rule J-1). */
@@ -61,6 +62,20 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (path === "/feed.xml" && get) return ready(env) ? feed(env.JOURNALS, url.origin, NAME) : problem(503, "not_configured", "The journals are not set up yet.");
   const m = /^\/reports\/(OSCR-CR-\d{4}-\d{4})\/map\.svg$/.exec(path);
   if (m && get) return ready(env) ? reportMapResponse(env.JOURNALS!, m[1]) : problem(503, "not_configured", "The journals are not set up yet.");
+  const rp = /^\/reports\/(OSCR-CR-\d{4}-\d{4})$/.exec(path);
+  if (rp && get) {
+    if (!url.pathname.endsWith("/")) return new Response(null, { status: 301, headers: { Location: `/reports/${rp[1]}/` } });
+    return ready(env) ? reportPage(env, request, rp[1]) : problem(503, "not_configured", "The journals are not set up yet.");
+  }
+  if (path === "/report.html" && get) {
+    const moved = oldReportAddress(url);
+    if (moved) return moved;
+  }
+  if (path === "/sitemap.xml" && get && ready(env)) {
+    const list = env.ASSETS ? await env.ASSETS.fetch(new Request(url.origin + "/site-pages.json")) : null;
+    const pages = list && list.ok ? ((await list.json()) as string[]) : ["/"];
+    return sitemap(env.JOURNALS!, url.origin, pages);
+  }
   const fg = /^\/figures\/(OSCR-CR-\d{4}-\d{4})$/.exec(path);
   if (fg && get) return servedFigure(env, fg[1]);
   if (!path.startsWith("/api/")) return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
@@ -81,6 +96,7 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (macSub && macSub[2] === "close" && request.method === "POST") return macClose(request, env, Number(macSub[1]), t);
   if (path === "/api/submit/info" && get) return submitInfo(env);
   if (get && path === "/api/reports") return reports(env.JOURNALS, url);
+  if (get && path === "/api/reports/all") return allReports(env.JOURNALS);
   if (get && path === "/api/team") return team(env.JOURNALS, t);
   if (get && path === "/api/stats") return stats(env.JOURNALS, t);
   const byDoi = /^\/api\/reports\/by-doi\/(.+)$/.exec(path);
