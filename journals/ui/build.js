@@ -483,6 +483,14 @@ const PUBLIC_PAGES = [...BUILT].filter((f) => f.endsWith('.html') && !PRIVATE.te
   .map((f) => '/' + f.replace(/(^|\/)index\.html$/, '$1')).sort();
 fs.writeFileSync(path.join(OUT, 'site-pages.json'), JSON.stringify(PUBLIC_PAGES));
 fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nDisallow: /api/\nDisallow: /account.html\nDisallow: /editor.html\nDisallow: /review.html\nSitemap: https://journals.openscicode.org/sitemap.xml\n');
+// The static pages' headers (phase 7). Cloudflare serves a page no Worker code answers with these: the same
+// policy as the Worker's own answers (worker/index.ts SECURE, held equal by tests/test_journals_ui.py); the
+// contact page adds Cloudflare Turnstile, the check that a visitor who does not sign in is a person.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://orcid.org https://sandbox.orcid.org";
+const CSP_CONTACT = CSP.replace("script-src 'self'", "script-src 'self' https://challenges.cloudflare.com").replace("frame-ancestors", "frame-src https://challenges.cloudflare.com; frame-ancestors");
+const SAFE = "  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Strict-Transport-Security: max-age=31536000\n";
+fs.writeFileSync(path.join(OUT, '_headers'), '/*\n' + SAFE + '  Content-Security-Policy: ' + CSP + '\n'
+  + ['/contact', '/contact/'].map((p) => p + '\n  ! Content-Security-Policy\n  Content-Security-Policy: ' + CSP_CONTACT + '\n').join(''));
 
 // The PDF maker of the review (reviewpdf.js), loaded only when a reviewer asks for the file: pdf-lib and its
 // font reader, both MIT, pinned in package.json, with their licence.

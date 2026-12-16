@@ -357,7 +357,7 @@ main:focus { outline: none; }
 .j-search__row input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid $j-grey; font-size: 1rem; }
 .j-search .eds-c-button--primary { background-color: $j-blue; border-color: $j-blue; color: #fff; }
 @media (max-width: 900px) {
-  .j-report__layout { grid-template-columns: 1fr; }
+  .j-report__layout { grid-template-columns: minmax(0, 1fr); }
   .j-report__side { position: static; }
   .j-report__title { font-size: 1.75rem; }
 }
@@ -391,3 +391,10 @@ main:focus { outline: none; }
 @media (max-width: 520px) { .j-figures--page { grid-template-columns: 1fr; } }
 .j-photo-queue__item { display: flex; gap: 20px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid $j-line; }
 .j-photo-queue__item img { width: 160px; height: 160px; object-fit: cover; }
+
+// Phase 7: on a phone, a wide table scrolls inside its own box instead of widening the page.
+@media (max-width: 640px) {
+  main table { display: block; max-width: 100%; overflow-x: auto; }
+  main code { overflow-wrap: anywhere; }
+  main .eds-c-button { white-space: normal; max-width: 100%; box-sizing: border-box; }
+}

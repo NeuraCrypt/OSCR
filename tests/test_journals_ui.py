@@ -255,3 +255,16 @@ def test_j7_drawings_carry_their_words_and_no_outside_picture():
         assert not re.search(r"!\[[^\]]*\]\(https?://", t)
     worker = Path(__file__).resolve().parents[1] / "journals" / "worker" / "figures.ts"
     assert '"cc-by", "cc0"' in worker.read_text()
+
+
+def test_public_site_is_whole_and_static_pages_carry_the_workers_policy():
+    # Phase 7: every page of the plan is built, so no link waits for a later phase.
+    site = (ROOT / "journals" / "ui" / "site.js").read_text(encoding="utf-8")
+    assert re.search(r"const LATER = \[\];", site), "LATER must be empty once the public site is whole"
+    # The static pages' _headers carry the same policy as the Worker's own answers.
+    worker = (ROOT / "journals" / "worker" / "index.ts").read_text(encoding="utf-8")
+    csp_worker = re.search(r'"Content-Security-Policy":\s*"([^"]+)"', worker).group(1)
+    build = _text("build.js")
+    csp_build = re.search(r'const CSP = "([^"]+)";', build).group(1)
+    assert csp_build == csp_worker
+    assert "_headers" in build and "! Content-Security-Policy" in build
