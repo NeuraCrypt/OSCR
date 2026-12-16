@@ -196,7 +196,7 @@ main:focus { outline: none; }
 .j-brand { display: inline-flex; align-items: flex-end; gap: 14px; text-decoration: none; color: $j-ink; }
 .j-brand img { height: 50px; width: auto; display: block; }
 .j-brand__name { font: bold 2.75rem/0.95 'Lora', Georgia, serif; color: $j-ink; }
-.j-tagline { font-family: 'Lora', Georgia, serif; font-style: italic; font-size: 1.1875rem; color: $j-grey; margin: 12px 0 0; }
+.j-tagline { font-family: 'Source Sans Pro', Arial, sans-serif; font-style: normal; font-size: 1.0625rem; font-weight: 600; color: $j-ink; margin: 12px 0 0; }
 // Block 3: the menu, four groups.
 .j-nav { border-top: 1px solid $j-ink; border-bottom: 1px solid $j-line; position: relative; z-index: 5; background: #fff; }
 .j-nav__in { display: flex; align-items: center; gap: 16px; padding-top: 6px; padding-bottom: 6px; flex-wrap: wrap; }
