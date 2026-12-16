@@ -196,3 +196,65 @@ test("a reviewer's photo: by consent, shown once an editor approves it, deleted 
   assert.equal(rows(w.db, "photos").length, 0);
   assert.equal([...w.kv.map.keys()].filter((k) => k.startsWith("photo/")).length, 0);
 });
+
+// Phase 6: the contact form. Every message goes to the editors' desk; no email is ever sent.
+const TEXT = "I think the report on the EEG paper names the wrong filter in its second finding.";
+
+test("contact: a signed-in person writes, the editor answers, the person reads the answer in the account", async () => {
+  const r1 = w.browser(IDS.r1);
+  await r1.signIn();
+  assert.deepEqual(await w.browser().get("/api/contact/info"), { visitors: false, turnstile_site_key: null });
+  assert.equal((await r1.post("/api/contact", { topic: "nope", text: TEXT })).status, 400);
+  assert.equal((await r1.post("/api/contact", { topic: "question", text: "too short" })).status, 400);
+  assert.equal((await r1.post("/api/contact", { topic: "question", text: TEXT + " Write to me at someone@example.org" })).status, 400, "no email address is kept");
+  assert.equal((await r1.post("/api/contact", { topic: "correction", text: TEXT, report: "bad-id" })).status, 400);
+  assert.equal((await r1.post("/api/contact", { topic: "correction", text: TEXT }, { csrf: null })).status, 403, "the CSRF token is needed when signed in");
+  const sent = await r1.post("/api/contact", { topic: "correction", text: TEXT, report: "oscr-cr-2027-0001" });
+  assert.equal(sent.status, 200);
+  assert.equal((await sent.json()).answer_in_account, true);
+  assert.equal(rows(w.db, "messages")[0].report_id, "OSCR-CR-2027-0001");
+
+  assert.equal((await r1.get("/api/editor/messages")).error.code, "not_editor");
+  const queue = await editor.get("/api/editor/messages");
+  assert.equal(queue.messages.length, 1);
+  assert.equal(queue.messages[0].orcid, IDS.r1);
+  const id = queue.messages[0].id;
+  assert.equal((await editor.post("/api/editor/message", { id, answer: "Thank you, we corrected it.", close: true })).status, 200);
+  assert.equal((await editor.post("/api/editor/message", { id: 999, answer: "x", close: true })).status, 404);
+  const mine = (await r1.get("/api/my/messages")).messages;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].answer, "Thank you, we corrected it.");
+  assert.equal(mine[0].status, "closed");
+  assert.equal((await w.browser().fetch("/api/my/messages")).status, 401);
+  assert.equal(w.mail.length, 0, "no email is sent");
+
+  for (let i = 0; i < 4; i++) assert.equal((await r1.post("/api/contact", { topic: "other", text: TEXT })).status, 200);
+  assert.equal((await r1.post("/api/contact", { topic: "other", text: TEXT })).status, 429, "5 messages a day a person");
+});
+
+test("contact: a visitor writes only when Turnstile is set and passes, from the journals' own page", async () => {
+  const visitor = w.browser();
+  assert.equal((await visitor.post("/api/contact", { topic: "question", text: TEXT, turnstile: "ok" })).status, 403, "no Turnstile key: sign in");
+  w.env.TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+  w.env.TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA";
+  w.env.TURNSTILE_VERIFY_URL = "https://turnstile.test/siteverify";
+  const inner = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    if (req.url !== w.env.TURNSTILE_VERIFY_URL) return inner(input, init);
+    const form = await req.formData();
+    asked.push(String(form.get("response")));
+    return new Response(JSON.stringify({ success: form.get("response") === "good-token" && form.get("secret") === w.env.TURNSTILE_SECRET_KEY }), { status: 200 });
+  }) as typeof fetch;
+  assert.deepEqual(await visitor.get("/api/contact/info"), { visitors: true, turnstile_site_key: "1x00000000000000000000AA" });
+  assert.equal((await visitor.post("/api/contact", { topic: "question", text: TEXT, turnstile: "bad-token" })).status, 403);
+  assert.equal((await visitor.post("/api/contact", { topic: "question", text: TEXT, turnstile: "good-token" }, { origin: "https://elsewhere.test" })).status, 403);
+  const ok = await visitor.post("/api/contact", { topic: "question", text: TEXT, turnstile: "good-token" });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).answer_in_account, false);
+  assert.deepEqual(asked, ["bad-token", "good-token"], "the origin is checked before Turnstile is asked");
+  const row = rows(w.db, "messages")[0];
+  assert.equal(row.person_id, null);
+  assert.equal((await editor.get("/api/editor/messages")).messages[0].orcid, null);
+});

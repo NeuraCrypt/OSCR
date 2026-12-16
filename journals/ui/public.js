@@ -172,6 +172,18 @@
     box.hidden = false;
   }
 
+  // The journal metrics page: every figure from /api/stats, said in words when there is none yet.
+  async function metrics() {
+    const res = await J.api('/api/stats');
+    const set = (id, v) => { if ($(id)) $(id).textContent = v; };
+    if (!res.ok) { for (const d of document.querySelectorAll('.j-figures--page dd')) d.textContent = 'not available now'; return; }
+    const f = res.data;
+    set('m-reports', String(f.reports)); set('m-level2', String(f.level2)); set('m-level1', String(f.level1));
+    set('m-reviews', String(f.reviews)); set('m-reviewers', String(f.reviewers)); set('m-alumni', String(f.alumni)); set('m-cohorts', String(f.cohorts));
+    set('m-score', f.mean_score != null ? f.mean_score + ' / 100' : 'none yet');
+    set('m-agreement', f.mean_agreement != null ? f.mean_agreement + ' %' : 'none yet');
+  }
+
   // A person's approved photo (photos.ts), or their initials.
   function face(p) {
     if (p.photo) {
@@ -235,6 +247,7 @@
   if (page === 'archive') archive();
   if (page === 'search') search();
   if (page === 'team') team();
+  if (page === 'metrics') metrics();
   if (page === 'certificate') certificate(new URLSearchParams(location.search).get('id') || '');
   const cert = $('report-certificate');
   if (page === 'report' && cert) cert.href = '/certificate.html?id=' + encodeURIComponent(new URLSearchParams(location.search).get('id') || '');

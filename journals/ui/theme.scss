@@ -369,5 +369,25 @@ main:focus { outline: none; }
 .j-portrait { display: flex; gap: 16px; align-items: flex-end; margin: 0 0 16px; color: $j-grey; font-size: 0.875rem; }
 .j-portrait img { border: 1px solid $j-line; }
 .j-photo-queue { list-style: none; padding: 0; }
+// Phase 6: news, contact, messages, metrics.
+.j-news { list-style: none; padding: 0; margin: 0 0 12px; }
+.j-news li { padding: 12px 0; border-bottom: 1px solid $j-line; }
+.j-news__title { font-family: 'Lora', Georgia, serif; font-size: 1.25rem; font-weight: 700; margin: 2px 0 4px; }
+.j-news__title a { color: inherit; }
+.j-contact { max-width: 720px; margin-top: 20px; }
+.j-contact .eds-c-form__field { margin-bottom: 16px; }
+.j-contact select, .j-contact input[type=text], .j-contact textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid $j-grey; }
+.j-human { margin: 12px 0; }
+.j-message-queue { list-style: none; padding: 0; }
+.j-message-queue__item { padding: 16px 0; border-bottom: 1px solid $j-line; }
+.j-message-queue__item textarea { width: 100%; max-width: 720px; font: inherit; padding: 8px; border: 1px solid $j-grey; }
+.j-message-queue__item.is-closed { opacity: 0.75; }
+.j-message-queue__item label { display: block; margin: 8px 0 4px; }
+.j-contact .eds-c-button--primary { background-color: $j-blue; border-color: $j-blue; color: #fff; }
+.j-message-queue__text { white-space: pre-wrap; margin: 6px 0; }
+.j-message-queue__answer { border-left: 3px solid $j-blue; padding-left: 12px; white-space: pre-wrap; }
+.j-figures--page { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 32px; }
+@media (max-width: 900px) { .j-figures--page { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .j-figures--page { grid-template-columns: 1fr; } }
 .j-photo-queue__item { display: flex; gap: 20px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid $j-line; }
 .j-photo-queue__item img { width: 160px; height: 160px; object-fit: cover; }

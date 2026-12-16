@@ -90,8 +90,8 @@ const home = `<h1 class="u-visually-hidden">${NAME}</h1><div class="u-container 
 <dl class="j-figures"><div><dt>Reports published</dt><dd id="fig-reports"></dd><dd id="fig-reports-note" class="j-figures__note"></dd></div><div><dt>Signed reviews</dt><dd id="fig-reviews"></dd></div>
 <div><dt>Reviewers</dt><dd id="fig-reviewers"></dd><dd id="fig-reviewers-note" class="j-figures__note"></dd></div><div><dt>Mean agreement between reviewers</dt><dd id="fig-agreement"></dd><dd class="j-figures__note">Share of the questions two reviewers answered the same way</dd></div></dl>
 <p class="app-meta">Counted from the journal's own database each time this page is opened. <a href="/about/metrics/">What each figure means</a>.</p></section>
-<section class="j-block j-follow" aria-labelledby="home-follow"><h2 class="j-follow__title" id="home-follow">Follow new reports</h2>
-<p>Every new report as an <a href="/feed.xml">Atom feed</a>, for a feed reader. Other ways to follow are on the <a href="/alerts/">alerts page</a>.</p></section>
+<!--NEWS--><section class="j-block j-follow" aria-labelledby="home-follow"><h2 class="j-follow__title" id="home-follow">Follow new reports</h2>
+<p>Every new report as an <a href="/feed.xml">Atom feed</a>, and the news as <a href="/news.xml">another one</a>, for a feed reader. More on the <a href="/alerts/">alerts page</a>.</p></section>
 </div>` + reportCard;
 write('index.html', page(NAME, home, { page: 'home', scripts: ['app.js', 'public.js'] }));
 
@@ -195,13 +195,14 @@ write('account.html', page('Your account (' + NAME + ')', hero('Your account', '
 <h2 class="section-title">Your reviews</h2><ul id="my-reviews" class="app-list"></ul><p id="my-reviews-none" class="app-meta">No dossier is assigned to you.</p>
 <section id="my-submissions-section" hidden><h2 class="section-title">Your submissions</h2><ul id="my-submissions" class="app-list"></ul><p><a href="/submit.html">Submit another paper</a></p></section>
 <section id="my-papers-section" hidden><h2 class="section-title">Your papers</h2><p>The machine has read these papers of yours. Before any reviewer, you can answer each finding.</p><ul id="my-papers" class="app-list"></ul></section>
+<section id="my-messages-section" hidden><h2 class="section-title">Your messages to the editors</h2><ul id="my-messages" class="j-message-queue"></ul><p><a href="/contact/">Write to the editors</a></p></section>
 <section id="my-photo-section" hidden><h2 class="section-title">Your photo</h2>
 <p>Optional. With your consent, the reviewers' page shows your photo next to your name, once an editor has approved it. Without a photo, it shows your initials. You can delete it here at any time, and it is deleted at once.</p>
 <p id="my-photo-status" class="app-meta"></p><p id="my-photo-say" class="app-say" role="status" hidden></p>
 <form id="my-photo-form" class="app-form" novalidate><div class="eds-c-form__field"><label class="eds-c-form__label" for="my-photo-file">A JPEG, PNG or WebP picture of your face, at most 300 KB</label><input id="my-photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div>
 <div class="eds-c-form__field"><input id="my-photo-consent" type="checkbox"> <label for="my-photo-consent">I agree that this photo is shown on the reviewers' page with my name, until I delete it.</label></div>
 <p><button class="eds-c-button eds-c-button--primary" type="submit">Send my photo</button> <button id="my-photo-remove" class="eds-c-button eds-c-button--tertiary" type="button" hidden>Delete my photo</button></p></form></section>
-<p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js', 'photo.js'] }));
+<p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js', 'photo.js', 'contact.js'] }));
 
 // ---- The editor's check of the photos people send (photos.ts): a page of its own, with its own script.
 write('editor-photos.html', page('Photos to check (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Photos to check</h1>${say('photos-say')}
@@ -268,7 +269,7 @@ write('author.html', page('Your paper (' + NAME + ')', `<div class="u-container"
 write('editor.html', page('The editor\'s desk (' + NAME + ')', `<div class="u-container"><h1 class="app-title">The editor's desk</h1>${say('editor-say')}
 <div id="editor-out" class="panel" hidden><p>Sign in with your ORCID iD.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/editor.html', id: 'editor-sign-in' }) + `</div>
 <div id="editor-in" hidden>
-<p><a href="/editor-photos.html">Photos to check</a></p>
+<p><a href="/editor-photos.html">Photos to check</a> <a href="/editor-messages.html">Messages</a></p>
 <h2 class="section-title">Dossiers</h2>
 <p>A dossier is made on the Mac by <code>oscr findings dossier --doi D --out dossier.json</code>. Open it here: it goes to the authors for 14 days.</p>
 <p><label class="eds-c-label" for="upload">Open a dossier file</label> <input id="upload" type="file" accept=".json,application/json"></p>${say('upload-say')}
@@ -295,6 +296,7 @@ write('privacy.html', page('Privacy (' + NAME + ')', hero('Privacy', 'What ' + N
 <h2 class="section-title">If you submit a paper</h2><p>The journals keep the paper's title, its DOI if you give one, the address of its code, the licence you chose, your ORCID iD and the dates. Your file (PDF or Word) waits on Cloudflare until the journals' own computer takes it, within the hour; it is then deleted from Cloudflare. That computer reads it as text to compare it with your code, keeps the sentences that the review needs, and deletes the file. The text is never published, except the sentences a report quotes, and only if you chose an open licence (CC BY). If you give an email address, it is used for three messages only: the submission received, the findings ready for your answers, and the report published (or the submission closed, with the reason). It is never shown, never given to anyone, and deleted after the last message. The messages are sent through Resend (resend.com).</p>
 <h2 class="section-title">If you are an author of a reviewed paper</h2><p>The journals know you are an author from the ORCID iDs listed on the paper. Your answers to the findings are kept, read by the reviewers and the editor, and published with the report, with your name.</p>
 <h2 class="section-title">If you add your photo</h2><p>Only if you are a reviewer, an alumnus or an editor, and only if you choose to. The journals keep the picture, its type and size, and the dates you sent it and an editor decided. Only the editors see it until one approves it; then the reviewers' page shows it with your name. A refused photo is deleted. You can delete your photo from your account at any time, and it is deleted at once, the picture and its record.</p>
+<h2 class="section-title">If you write to the editors</h2><p>The journals keep what your message is about, the report's number if you give one, your text, the editors' answer and the dates. Signed in, the message is tied to your ORCID iD and you read the answer in your account. Without signing in, it is tied to no one: Cloudflare Turnstile checks that you are a person (Cloudflare's own privacy policy covers that check), and the journals keep neither your address nor your IP address. A message may not hold an email address. Only the editors read messages. A message is deleted 12 months after it is closed.</p>
 <h2 class="section-title">Figures of the reviewed papers</h2><p>A report may show one figure of the paper it reviews, only when the paper is under CC BY or CC0, with its credit line. The journals keep that picture and its credit; no personal datum is in it beyond the authors' names the credit gives.</p>
 <h2 class="section-title">What leaves</h2><p>Nothing is sold. The journals run on Cloudflare (their servers and their database). The emails to authors who submit go through Resend. A peer-reviewed report is also archived at Zenodo (CERN), with a DOI: the archive holds the published report, so the reviewers' names and ORCID iDs are in it. A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
 </div>`, { scripts: ['app.js'] }));
@@ -378,7 +380,57 @@ for (const f of fs.readdirSync(path.join(CONTENT, 'pages')).filter((f) => f.ends
   write(SITE.fileOf(meta.path), page(meta.title + ' (' + NAME + ')', html, { description: meta.lede, scripts: ['app.js'] }));
 }
 
-for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js', 'nav.js', 'photo.js', 'editor-photos.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js', 'nav.js', 'photo.js', 'editor-photos.js', 'contact.js', 'editor-messages.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+
+// ---- News (journals/content/news/*.md): the list, one page each, and their Atom feed, news.xml.
+const NEWS = fs.readdirSync(path.join(__dirname, '../content/news')).filter((f) => f.endsWith('.md')).sort().reverse()
+  .map((f) => SITE.readContent(fs.readFileSync(path.join(__dirname, '../content/news', f), 'utf8')))
+  .map(({ meta, body }) => ({ ...meta, body, href: '/news/' + meta.slug + '/' }));
+for (const n of NEWS) {
+  if (!/^[a-z0-9-]+$/.test(n.slug) || !/^\d{4}-\d{2}-\d{2}$/.test(n.date) || !n.title || !n.lede) { console.error('news ' + n.slug + ': slug, date, title and lede are needed'); process.exit(1); }
+  write('news/' + n.slug + '/index.html', page(n.title + ' (' + NAME + ')', SITE.pageHead(R, NAME, n.title, n.lede, [['Journal', '/about/'], ['News', '/news/'], [n.title, n.href]])
+    + `<div class="u-container j-page"><p class="j-kicker">${n.date}</p><div class="j-prose">${SITE.markdown(n.body)}</div></div>`, { description: n.lede, scripts: ['app.js'] }));
+}
+const newsList = (list) => `<ul class="j-news">${list.map((n) => `<li><p class="j-kicker">${n.date}</p><h3 class="j-news__title"><a href="${n.href}">${SITE.esc(n.title)}</a></h3><p>${SITE.esc(n.lede)}</p></li>`).join('')}</ul>`;
+write('news/index.html', page('News (' + NAME + ')', SITE.pageHead(R, NAME, 'News', 'What changes at the journal, with its date. Also as a feed: news.xml.', [['Journal', '/about/'], ['News', '/news/']])
+  + `<div class="u-container j-page">${newsList(NEWS)}<p class="app-meta">Follow the news with a feed reader: <a href="/news.xml">news.xml</a> (Atom). <a href="/alerts/">All the ways to follow</a>.</p></div>`, { description: 'The news of ' + NAME + '.', scripts: ['app.js'] }));
+{
+  const x = (t) => SITE.esc(t);
+  const updated = NEWS.length ? NEWS[0].date + 'T00:00:00Z' : '2026-12-14T00:00:00Z';
+  fs.writeFileSync(path.join(OUT, 'news.xml'), `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>${x(NAME)}: news</title><id>https://journals.openscicode.org/news/</id><link href="https://journals.openscicode.org/news/"/><updated>${updated}</updated>`
+    + NEWS.map((n) => `<entry><id>https://journals.openscicode.org${n.href}</id><title>${x(n.title)}</title><link href="https://journals.openscicode.org${n.href}"/><updated>${n.date}T00:00:00Z</updated><summary>${x(n.lede)}</summary></entry>`).join('') + '</feed>');
+}
+// The home page's news block, written now that the news are read (the home page is rendered at the end).
+for (const p of PENDING) if (p[0] === 'index.html') p[1].body = p[1].body.replace('<!--NEWS-->', NEWS.length ? `<section class="j-block" aria-labelledby="home-news"><h2 class="section-title" id="home-news">News</h2>${newsList(NEWS.slice(0, 3))}<p class="j-more"><a href="/news/">All news</a></p></section>` : '');
+
+// ---- Journal metrics: what the journal counts, read from /api/stats when the page opens (public.js).
+write('about/metrics/index.html', page('Journal metrics (' + NAME + ')', SITE.pageHead(R, NAME, 'Journal metrics', 'What the journal counts about its own work, from its own database, each time this page is opened.', [['Journal', '/about/'], ['Journal metrics', '/about/metrics/']])
+ + `<div class="u-container j-page"><dl class="j-figures j-figures--page"><div><dt>Reports published</dt><dd id="m-reports">...</dd></div><div><dt>Peer reviewed (level 2)</dt><dd id="m-level2">...</dd></div><div><dt>Machine-checked (level 1)</dt><dd id="m-level1">...</dd></div><div><dt>Signed reviews</dt><dd id="m-reviews">...</dd></div>
+<div><dt>Reviewers in term</dt><dd id="m-reviewers">...</dd></div><div><dt>Alumni</dt><dd id="m-alumni">...</dd></div><div><dt>Cohorts</dt><dd id="m-cohorts">...</dd></div><div><dt>Mean score of level-2 reports</dt><dd id="m-score">...</dd></div><div><dt>Mean agreement between reviewers</dt><dd id="m-agreement">...</dd></div></dl>
+<div class="j-prose"><h2 class="section-title">What each figure means</h2>
+<ul class="j-list"><li><strong>Reports published</strong>: every report an editor signed and published, at either level.</li><li><strong>Signed reviews</strong>: the finished, signed reviews of submitted papers, including those whose report is not published yet. The 3 training reviews each new reviewer does first are not counted.</li><li><strong>Reviewers in term</strong>: the reviewers whose 6-month term is running. <strong>Alumni</strong>: the reviewers whose term ended.</li><li><strong>Mean score</strong>: the mean of the scores of the level-2 reports, out of 100. The score is explained in <a href="/standard.html">the review standard</a>.</li><li><strong>Mean agreement</strong>: for each level-2 report, the share of the questions to which two reviewers gave the same answer, among the questions both could judge (an answer "I cannot tell" is left out); then the mean over the reports.</li></ul>
+<h2 class="section-title">What the journal does not publish</h2><p>The journal has no impact factor and publishes none. It is not indexed in a citation database yet. It does not rank papers or reviewers. When one of these changes, this page will say so, with the date.</p></div></div>`,
+ { page: 'metrics', scripts: ['app.js', 'public.js'], description: 'What ' + NAME + ' counts about its own work.' }));
+
+// ---- Contact: every message goes to the editor's desk (contact.ts), never by email.
+const TOPIC_OPTS = [['question', 'A question about the journal'], ['correction', 'An error in a report'], ['appeal', 'An appeal by the authors of a reviewed paper'], ['withdraw', 'Withdraw my submission'], ['press', 'Press'], ['accessibility', 'A page is hard to use'], ['other', 'Something else']];
+write('contact/index.html', page('Contact (' + NAME + ')', SITE.pageHead(R, NAME, 'Contact the editors', 'Your message goes to the editors\' desk. Signed in with ORCID, you read the answer in your account.', [['Journal', '/about/'], ['Contact', '/contact/']])
+ + `<div class="u-container j-page"><div class="j-prose"><p>The editors read every message. Sign in with ORCID to get an answer: it appears in <a href="/account.html">your account</a>. Without signing in, your message reaches the editors, but they cannot answer you privately, since the journal asks for no email address.</p></div>
+<p id="contact-say" class="app-say" role="status" hidden></p>
+<div id="contact-closed" class="panel" hidden><p>Sign in with ORCID to write to the editors.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/contact/', id: 'contact-sign-in' }) + `</div>
+<form id="contact-form" class="app-form j-contact" novalidate hidden>
+<div class="eds-c-form__field"><label class="eds-c-form__label" for="contact-topic">What your message is about</label><select id="contact-topic"><option value="">Choose one</option>${TOPIC_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+<div class="eds-c-form__field"><label class="eds-c-form__label" for="contact-report">The report's number, if your message is about one (optional)</label><input id="contact-report" type="text" maxlength="20" placeholder="OSCR-CR-2027-0001" autocomplete="off"></div>
+<div class="eds-c-form__field"><label class="eds-c-form__label" for="contact-text">Your message, 30 to 4,000 characters, without any email address</label><textarea id="contact-text" rows="8" maxlength="4000"></textarea></div>
+<div id="contact-human" class="j-human" hidden></div>
+<p><button class="eds-c-button eds-c-button--primary" type="submit">Send to the editors</button></p></form></div>`,
+ { page: 'contact', scripts: ['app.js', 'contact.js'], description: 'Write to the editors of ' + NAME + '.' }));
+
+// ---- The editors read and answer the messages (contact.ts): a page of its own, with its own script.
+write('editor-messages.html', page('Messages (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Messages to the editors</h1>${say('messages-say')}
+<p>A signed-in person reads your answer in their account. A visitor who did not sign in gets no answer: write one only to keep a note. Closed messages are deleted 12 months after they are closed.</p>
+<p><a href="/editor.html">Back to the editor's desk</a></p><ul id="messages-list" class="j-message-queue"></ul><p id="messages-none" class="app-meta" hidden>No message.</p></div>`,
+ { scripts: ['app.js', 'editor-messages.js'] }));
 
 // ---- The portraits of the people the cohorts are named after (journals/content/portraits/<cohort>.json and
 // its picture): public domain only, each one checked by hand, with its source and credit (rule J-7).
@@ -426,7 +478,7 @@ if (broken.length) { console.error('links to files that were never built:\n  ' +
 
 // The sitemap's fixed pages (the Worker adds every report, /sitemap.xml) and robots.txt. Pages for a signed-in
 // person, the review page and the shells are left out.
-const PRIVATE = /^(account|apply|author|editor|editor-photos|review|submit|certificate|404)\.html$|^templates\//;
+const PRIVATE = /^(account|apply|author|editor|editor-photos|editor-messages|review|submit|certificate|404)\.html$|^templates\//;
 const PUBLIC_PAGES = [...BUILT].filter((f) => f.endsWith('.html') && !PRIVATE.test(f))
   .map((f) => '/' + f.replace(/(^|\/)index\.html$/, '$1')).sort();
 fs.writeFileSync(path.join(OUT, 'site-pages.json'), JSON.stringify(PUBLIC_PAGES));

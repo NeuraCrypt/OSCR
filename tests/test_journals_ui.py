@@ -134,7 +134,7 @@ def test_the_page_score_is_the_python_score():
 # ------------------------------------------------------------------- the online journals (journals/worker)
 
 SCRIPTS = ("app.js", "review.js", "reviewpdf.js", "public.js", "account.js", "apply.js", "author.js", "editor.js", "submit.js",
-           "nav.js", "photo.js", "editor-photos.js")
+           "nav.js", "photo.js", "editor-photos.js", "contact.js", "editor-messages.js")
 
 
 def test_every_page_script_writes_text_never_markup():

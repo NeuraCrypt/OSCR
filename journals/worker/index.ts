@@ -5,7 +5,8 @@
 // Zero cost: Cloudflare Workers and D1 free plans. Each review writes a few dozen rows in all (one a
 // question, one a flag, one at the end); the public pages and reports are cached.
 
-import { json, problem } from "../../website/worker/account/http.ts";
+import { json, problem, readCookie } from "../../website/worker/account/http.ts";
+import { SESSION_COOKIE } from "../../website/worker/account/session.ts";
 import config from "../ui/config.json" with { type: "json" };
 import { callback, me, ready, signedIn, signout, start } from "./auth.ts";
 import { editor } from "./editor.ts";
@@ -18,6 +19,7 @@ import { create as submitCreate, info as submitInfo, macClose, macFile, macList,
 import { allReports, badge, feed, report, reportByDoi, reports, sitemap, stats, team } from "./public.ts";
 import { oldReportAddress, reportPage } from "./reportpage.ts";
 import { editorPhotos, myPhoto, publicPhoto, removePhoto, uploadPhoto } from "./photos.ts";
+import { contactInfo, contactPost, editorMessages, myMessages } from "./contact.ts";
 import { getReview, myReviews, reviewPost } from "./review.ts";
 
 /** The journals' name, written once (journals/ui/config.json, rule J-1). */
@@ -107,10 +109,21 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   const one = /^\/api\/reports\/([^/]+)$/.exec(path);
   if (get && one) return report(env.JOURNALS, one[1]);
 
+  if (get && path === "/api/contact/info") return contactInfo(env);
+  if (path === "/api/contact" && request.method === "POST") {
+    // Signed in (a session cookie): the person's own message, with the CSRF token. Otherwise Turnstile.
+    // A stale session counts as signed out (Turnstile then); a bad Origin or CSRF token stops here.
+    const who = readCookie(request, SESSION_COOKIE) !== null ? await signedIn(request, env, t, true) : null;
+    if (who instanceof Response && who.status !== 401) return who;
+    return contactPost(env, request, who instanceof Response ? null : who, t);
+  }
+
   // Everything below needs a signed-in person; a POST also the journals' own Origin and the CSRF token.
   const w = await signedIn(request, env, t, !get);
   if (w instanceof Response) return w;
   if (path === "/api/editor/photos" || path.startsWith("/api/editor/photo")) return editorPhotos(w, env, request, path, t);
+  if (path === "/api/editor/messages" || path === "/api/editor/message") return editorMessages(w, request, path, t);
+  if (path === "/api/my/messages" && get) return myMessages(w);
   if (path.startsWith("/api/editor/")) return editor(w, env, request, path, t, NAME);
   if (path === "/api/my/photo") return get ? myPhoto(w) : uploadPhoto(w, env, request, t);
   if (path === "/api/my/photo/remove" && request.method === "POST") return removePhoto(w, env);

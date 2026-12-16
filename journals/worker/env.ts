@@ -27,6 +27,12 @@ export interface JournalsEnv {
    *  both set, the authors who submit get their three emails (journals/worker/mail.ts). */
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
+  /** Cloudflare Turnstile (free): the site key (public) and the secret, both set by the owner. Without them,
+   *  only a signed-in person can use the contact form (contact.ts). */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  /** Tests only: a stand-in for Turnstile's verification address. */
+  TURNSTILE_VERIFY_URL?: string;
   /** Tests only: a stand-in for Resend's address. */
   RESEND_API?: string;
   /** The built pages (journals/ui/dist). */

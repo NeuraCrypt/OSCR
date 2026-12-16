@@ -87,6 +87,22 @@ picture a shared link shows, is drawn by `make_share.py`.
 - **Cohort portraits** (`journals/content/portraits/`): public domain or CC0 only, from Wikimedia Commons,
   each checked by hand; the build refuses any other. None is checked yet.
 
+## News, alerts, metrics, contact (the public site's plan, phase 6)
+
+- **News** (`journals/content/news/YYYY-MM-DD-<slug>.md`): one page each at `/news/<slug>/`, the list at
+  `/news/`, the 3 latest on the home page, and the feed `/news.xml`. A news item says only what is true on
+  its date (J-8).
+- **Alerts** (`/alerts/`): two feeds, `/feed.xml` (the reports) and `/news.xml`. No newsletter at launch (the
+  owner's decision of 2026-12-15).
+- **Journal metrics** (`/about/metrics/`): read from `/api/stats` each time the page opens; no impact factor.
+- **Contact** (`/contact/`, `journals/worker/contact.ts`, migration `0006_messages.sql`, `contact.js`,
+  `editor-messages.html` and `editor-messages.js`): every message goes to the editors' desk, never by email.
+  A signed-in person sends with the session's CSRF token and reads the answer in the account. A visitor who
+  does not sign in may write only when Cloudflare Turnstile is set (the Cloudflare secrets
+  `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, never in a committed file), and gets no private answer.
+  No email address is accepted in a message. Limits: 5 messages a day a person, 50 a day from visitors.
+  A closed message is deleted 12 months after it is closed.
+
 ## Building
 
 ```
