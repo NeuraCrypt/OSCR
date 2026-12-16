@@ -77,7 +77,8 @@ export async function team(db: D1Database, t: number): Promise<Response> {
     .prepare(
       "SELECT p.display_name AS name, p.orcid, c.id AS cohort, c.name AS cohort_name, " +
         "CASE WHEN p.role = 'reviewer' AND p.term_ends >= ? THEN 'reviewer' ELSE 'alumni' END AS standing, " +
-        "(SELECT COUNT(*) FROM reviews r WHERE r.person_id = p.id) AS reviews " +
+        "(SELECT COUNT(*) FROM reviews r WHERE r.person_id = p.id) AS reviews, " +
+        "EXISTS (SELECT 1 FROM photos ph WHERE ph.person_id = p.id AND ph.status = 'approved') AS photo " +
         "FROM people p LEFT JOIN cohorts c ON c.id = p.cohort WHERE p.public = 1 AND p.role IN ('reviewer', 'alumni') ORDER BY c.opens_at, p.display_name",
     )
     .bind(t)

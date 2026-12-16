@@ -167,3 +167,32 @@ test("every report in short, the level filter and the sitemap", { skip: !existsS
   assert.match(map, /<loc>https:\/\/journals\.test\/about\/<\/loc>/);
   assert.doesNotMatch(map, /editor\.html|account\.html|templates/);
 });
+
+test("a reviewer's photo: by consent, shown once an editor approves it, deleted at once on request", async () => {
+  const r1 = w.browser(IDS.r1);
+  await r1.signIn();
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(300).fill(7)]);
+  assert.equal((await r1.upload("/api/my/photo", jpeg, "image/jpeg")).status, 403, "a person who does not review adds no photo");
+  w.db.sqlite.prepare("UPDATE people SET role = 'reviewer', public = 1 WHERE orcid = ?").run(IDS.r1);
+  assert.equal((await r1.upload("/api/my/photo", jpeg, "image/png")).status, 400, "the type is checked on the bytes");
+  assert.equal((await r1.upload("/api/my/photo", new Uint8Array(310 * 1024).fill(0xff), "image/jpeg")).status, 413);
+  assert.equal((await r1.upload("/api/my/photo", jpeg, "image/jpeg")).status, 200);
+  assert.equal((await r1.get("/api/my/photo")).photo.status, "pending");
+  assert.equal((await w.browser().fetch(`/photos/${IDS.r1}`)).status, 404, "not shown before an editor approves it");
+  assert.equal((await w.browser().get("/api/team")).people.find((p: { orcid: string }) => p.orcid === IDS.r1)?.photo, 0);
+
+  assert.equal((await r1.get("/api/editor/photos")).error.code, "not_editor");
+  const queue = await editor.get("/api/editor/photos");
+  assert.equal(queue.photos.length, 1);
+  assert.equal((await editor.fetch(`/api/editor/photo/${IDS.r1}`)).status, 200);
+  assert.equal((await editor.post("/api/editor/photo", { orcid: IDS.r1, decision: "approve" })).status, 200);
+  const shown = await w.browser().fetch(`/photos/${IDS.r1}`);
+  assert.equal(shown.status, 200);
+  assert.equal(shown.headers.get("Content-Type"), "image/jpeg");
+  assert.equal((await w.browser().get("/api/team")).people.find((p: { orcid: string }) => p.orcid === IDS.r1)?.photo, 1);
+
+  assert.equal((await r1.post("/api/my/photo/remove", {})).status, 200);
+  assert.equal((await w.browser().fetch(`/photos/${IDS.r1}`)).status, 404, "deleted at once");
+  assert.equal(rows(w.db, "photos").length, 0);
+  assert.equal([...w.kv.map.keys()].filter((k) => k.startsWith("photo/")).length, 0);
+});

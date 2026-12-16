@@ -361,3 +361,13 @@ main:focus { outline: none; }
   .j-report__side { position: static; }
   .j-report__title { font-size: 1.75rem; }
 }
+
+// ---- People (phase 5): photos by consent, initials otherwise; the cohorts' portraits; the editor's queue.
+.j-person { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid $j-line; list-style: none; }
+.j-person__photo { width: 72px; height: 72px; object-fit: cover; border-radius: 50%; }
+.j-person__initials { display: inline-flex; align-items: center; justify-content: center; width: 72px; height: 72px; flex: none; border-radius: 50%; background: $j-pale; color: $j-blue; font-family: 'Lora', Georgia, serif; font-size: 1.5rem; font-weight: 700; }
+.j-portrait { display: flex; gap: 16px; align-items: flex-end; margin: 0 0 16px; color: $j-grey; font-size: 0.875rem; }
+.j-portrait img { border: 1px solid $j-line; }
+.j-photo-queue { list-style: none; padding: 0; }
+.j-photo-queue__item { display: flex; gap: 20px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid $j-line; }
+.j-photo-queue__item img { width: 160px; height: 160px; object-fit: cover; }

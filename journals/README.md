@@ -76,6 +76,17 @@ picture a shared link shows, is drawn by `make_share.py`.
   `/api/reports/all`. `/sitemap.xml` (the Worker) lists the fixed pages (`site-pages.json`, written by the
   build) and every report; `robots.txt` points to it.
 
+## People (the public site's plan, phase 5)
+
+- **The Editors page** (`journals/content/pages/editors.md`) names the founding editor.
+- **Photos, by consent** (`journals/worker/photos.ts`, migration `0005_photos.sql`, `photo.js` on the account
+  page, `editor-photos.html` and `editor-photos.js` for the editor): a reviewer, an alumnus or an editor sends
+  a picture of at most 300 KB; it is shown on the reviewers' page (`/photos/<orcid>`) only once an editor
+  approves it; a refused one is deleted; the person deletes theirs at once from the account page. Without a
+  photo, the page shows the initials. The privacy page says so.
+- **Cohort portraits** (`journals/content/portraits/`): public domain or CC0 only, from Wikimedia Commons,
+  each checked by hand; the build refuses any other. None is checked yet.
+
 ## Building
 
 ```

@@ -195,7 +195,19 @@ write('account.html', page('Your account (' + NAME + ')', hero('Your account', '
 <h2 class="section-title">Your reviews</h2><ul id="my-reviews" class="app-list"></ul><p id="my-reviews-none" class="app-meta">No dossier is assigned to you.</p>
 <section id="my-submissions-section" hidden><h2 class="section-title">Your submissions</h2><ul id="my-submissions" class="app-list"></ul><p><a href="/submit.html">Submit another paper</a></p></section>
 <section id="my-papers-section" hidden><h2 class="section-title">Your papers</h2><p>The machine has read these papers of yours. Before any reviewer, you can answer each finding.</p><ul id="my-papers" class="app-list"></ul></section>
-<p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js'] }));
+<section id="my-photo-section" hidden><h2 class="section-title">Your photo</h2>
+<p>Optional. With your consent, the reviewers' page shows your photo next to your name, once an editor has approved it. Without a photo, it shows your initials. You can delete it here at any time, and it is deleted at once.</p>
+<p id="my-photo-status" class="app-meta"></p><p id="my-photo-say" class="app-say" role="status" hidden></p>
+<form id="my-photo-form" class="app-form" novalidate><div class="eds-c-form__field"><label class="eds-c-form__label" for="my-photo-file">A JPEG, PNG or WebP picture of your face, at most 300 KB</label><input id="my-photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div>
+<div class="eds-c-form__field"><input id="my-photo-consent" type="checkbox"> <label for="my-photo-consent">I agree that this photo is shown on the reviewers' page with my name, until I delete it.</label></div>
+<p><button class="eds-c-button eds-c-button--primary" type="submit">Send my photo</button> <button id="my-photo-remove" class="eds-c-button eds-c-button--tertiary" type="button" hidden>Delete my photo</button></p></form></section>
+<p>` + button('Sign out', { type: 'button', id: 'sign-out', variant: 'tertiary' }) + `</p></div></div>`, { scripts: ['app.js', 'account.js', 'photo.js'] }));
+
+// ---- The editor's check of the photos people send (photos.ts): a page of its own, with its own script.
+write('editor-photos.html', page('Photos to check (' + NAME + ')', `<div class="u-container"><h1 class="app-title">Photos to check</h1>${say('photos-say')}
+<p>A photo is shown on the reviewers' page only once an editor approves it. Approve a photo that shows the person's face and nothing that should not be public. A refused photo is deleted.</p>
+<p><a href="/editor.html">Back to the editor's desk</a></p><ul id="photos-list" class="j-photo-queue"></ul><p id="photos-none" class="app-meta" hidden>No photo is waiting.</p></div>`,
+ { scripts: ['app.js', 'editor-photos.js'] }));
 
 // ---- The application to review: open to anyone, long on purpose. The exercise's excerpt is invented.
 const exercise = `<template id="exercise"><div class="app-exercise"><p class="review-kicker">The exercise (an invented excerpt)</p>
@@ -256,6 +268,7 @@ write('author.html', page('Your paper (' + NAME + ')', `<div class="u-container"
 write('editor.html', page('The editor\'s desk (' + NAME + ')', `<div class="u-container"><h1 class="app-title">The editor's desk</h1>${say('editor-say')}
 <div id="editor-out" class="panel" hidden><p>Sign in with your ORCID iD.</p>` + button('Sign in with ORCID', { linkUrl: '/api/auth/orcid/start?return=/editor.html', id: 'editor-sign-in' }) + `</div>
 <div id="editor-in" hidden>
+<p><a href="/editor-photos.html">Photos to check</a></p>
 <h2 class="section-title">Dossiers</h2>
 <p>A dossier is made on the Mac by <code>oscr findings dossier --doi D --out dossier.json</code>. Open it here: it goes to the authors for 14 days.</p>
 <p><label class="eds-c-label" for="upload">Open a dossier file</label> <input id="upload" type="file" accept=".json,application/json"></p>${say('upload-say')}
@@ -281,6 +294,8 @@ write('privacy.html', page('Privacy (' + NAME + ')', hero('Privacy', 'What ' + N
 <h2 class="section-title">If you review</h2><p>The journals keep each answer with its reason, the time you opened each question and the time you recorded it, your marks on the machine's findings, your assessment, your signature and your score. No other reviewer sees them before the editor decides. When the report is published, your assessment, your name, your ORCID iD and your score are published with it. Your first 3 reviews are training reviews: the editor reads them and writes you a note that only you read; they are never published.</p>
 <h2 class="section-title">If you submit a paper</h2><p>The journals keep the paper's title, its DOI if you give one, the address of its code, the licence you chose, your ORCID iD and the dates. Your file (PDF or Word) waits on Cloudflare until the journals' own computer takes it, within the hour; it is then deleted from Cloudflare. That computer reads it as text to compare it with your code, keeps the sentences that the review needs, and deletes the file. The text is never published, except the sentences a report quotes, and only if you chose an open licence (CC BY). If you give an email address, it is used for three messages only: the submission received, the findings ready for your answers, and the report published (or the submission closed, with the reason). It is never shown, never given to anyone, and deleted after the last message. The messages are sent through Resend (resend.com).</p>
 <h2 class="section-title">If you are an author of a reviewed paper</h2><p>The journals know you are an author from the ORCID iDs listed on the paper. Your answers to the findings are kept, read by the reviewers and the editor, and published with the report, with your name.</p>
+<h2 class="section-title">If you add your photo</h2><p>Only if you are a reviewer, an alumnus or an editor, and only if you choose to. The journals keep the picture, its type and size, and the dates you sent it and an editor decided. Only the editors see it until one approves it; then the reviewers' page shows it with your name. A refused photo is deleted. You can delete your photo from your account at any time, and it is deleted at once, the picture and its record.</p>
+<h2 class="section-title">Figures of the reviewed papers</h2><p>A report may show one figure of the paper it reviews, only when the paper is under CC BY or CC0, with its credit line. The journals keep that picture and its credit; no personal datum is in it beyond the authors' names the credit gives.</p>
 <h2 class="section-title">What leaves</h2><p>Nothing is sold. The journals run on Cloudflare (their servers and their database). The emails to authors who submit go through Resend. A peer-reviewed report is also archived at Zenodo (CERN), with a DOI: the archive holds the published report, so the reviewers' names and ORCID iDs are in it. A published report is public and frozen. The paper's own sentences appear in a report only when the paper is under an open licence; the code is shown only by its file and line, never copied.</p>
 </div>`, { scripts: ['app.js'] }));
 
@@ -363,7 +378,24 @@ for (const f of fs.readdirSync(path.join(CONTENT, 'pages')).filter((f) => f.ends
   write(SITE.fileOf(meta.path), page(meta.title + ' (' + NAME + ')', html, { description: meta.lede, scripts: ['app.js'] }));
 }
 
-for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js', 'nav.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+for (const js of ['app.js', 'review.js', 'reviewpdf.js', 'public.js', 'account.js', 'apply.js', 'author.js', 'editor.js', 'submit.js', 'nav.js', 'photo.js', 'editor-photos.js']) fs.copyFileSync(path.join(__dirname, js), path.join(OUT, js));
+
+// ---- The portraits of the people the cohorts are named after (journals/content/portraits/<cohort>.json and
+// its picture): public domain only, each one checked by hand, with its source and credit (rule J-7).
+{
+  const PORTRAITS = path.join(__dirname, '../content/portraits');
+  const index = {};
+  fs.mkdirSync(path.join(OUT, 'portraits'), { recursive: true });
+  for (const f of fs.existsSync(PORTRAITS) ? fs.readdirSync(PORTRAITS).filter((n) => n.endsWith('.json')).sort() : []) {
+    const p = JSON.parse(fs.readFileSync(path.join(PORTRAITS, f), 'utf8'));
+    if (!/^(public domain|cc0)$/i.test(p.licence) || !/^https:\/\/commons\.wikimedia\.org\//.test(p.source) || !/^[\w-]+\.(jpg|png|webp)$/.test(p.file)) {
+      console.error('portrait ' + f + ': public domain or CC0, a Wikimedia Commons source and a picture file are needed'); process.exit(1);
+    }
+    fs.copyFileSync(path.join(PORTRAITS, p.file), path.join(OUT, 'portraits', p.file));
+    index[f.replace(/\.json$/, '')] = { name: p.name, file: p.file, credit: p.credit, source: p.source };
+  }
+  fs.writeFileSync(path.join(OUT, 'portraits', 'index.json'), JSON.stringify(index));
+}
 
 // ---- Write every page, now that the build knows every file: the menu and the footer link only to pages that
 // exist. Then every link of every page is checked: a link to a file that was never built stops the build.
@@ -394,7 +426,7 @@ if (broken.length) { console.error('links to files that were never built:\n  ' +
 
 // The sitemap's fixed pages (the Worker adds every report, /sitemap.xml) and robots.txt. Pages for a signed-in
 // person, the review page and the shells are left out.
-const PRIVATE = /^(account|apply|author|editor|review|submit|certificate|404)\.html$|^templates\//;
+const PRIVATE = /^(account|apply|author|editor|editor-photos|review|submit|certificate|404)\.html$|^templates\//;
 const PUBLIC_PAGES = [...BUILT].filter((f) => f.endsWith('.html') && !PRIVATE.test(f))
   .map((f) => '/' + f.replace(/(^|\/)index\.html$/, '$1')).sort();
 fs.writeFileSync(path.join(OUT, 'site-pages.json'), JSON.stringify(PUBLIC_PAGES));

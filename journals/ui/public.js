@@ -172,8 +172,29 @@
     box.hidden = false;
   }
 
+  // A person's approved photo (photos.ts), or their initials.
+  function face(p) {
+    if (p.photo) {
+      const img = J.el('img', 'j-person__photo');
+      img.src = '/photos/' + p.orcid; img.alt = 'Photo of ' + (p.name || p.orcid); img.width = 72; img.height = 72;
+      return img;
+    }
+    const initials = (p.name || '').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
+    const span = J.el('span', 'j-person__initials', initials);
+    span.setAttribute('aria-hidden', 'true');
+    return span;
+  }
+
+  // The portraits of the people the cohorts are named after (journals/content/portraits, public domain, each
+  // checked by hand with its source): a small static file, none until one is checked.
+  async function portraits() {
+    const r = await J.api('/portraits/index.json');
+    return r.ok && r.data && typeof r.data === 'object' ? r.data : {};
+  }
+
   async function team() {
     const res = await J.api('/api/team');
+    const faces = await portraits();
     const root = $('team-list');
     const people = (res.ok && res.data.people) || [];
     const groups = new Map();
@@ -184,10 +205,22 @@
     }
     for (const [name, list] of groups) {
       root.append(J.el('h2', 'section-title', name));
+      const pic = faces[list[0].cohort];
+      if (pic) {
+        const fig = J.el('figure', 'j-portrait');
+        const img = J.el('img');
+        img.src = '/portraits/' + pic.file; img.alt = 'Portrait of ' + pic.name; img.width = 120;
+        fig.append(img, J.el('figcaption', '', pic.name + '. ' + pic.credit + '. '), J.link(pic.source, 'Source'));
+        root.append(fig);
+      }
       const ul = J.el('ul', 'app-team');
       for (const p of list) {
         const li = J.el('li');
-        li.append(J.el('strong', '', p.name || p.orcid), document.createTextNode(' '), J.link('https://orcid.org/' + p.orcid, 'ORCID ' + p.orcid), J.el('span', 'app-meta', ', ' + p.reviews + ' review' + (p.reviews === 1 ? '' : 's') + '.'));
+        li.className = 'j-person';
+        li.append(face(p));
+        const who = J.el('div');
+        who.append(J.el('strong', '', p.name || p.orcid), document.createTextNode(' '), J.link('https://orcid.org/' + p.orcid, 'ORCID ' + p.orcid), J.el('span', 'app-meta', ', ' + p.reviews + ' review' + (p.reviews === 1 ? '' : 's') + '.'));
+        li.append(who);
         ul.append(li);
       }
       root.append(ul);
