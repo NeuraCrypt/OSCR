@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  The AI and computer science HARVESTER (`oscr arxiv run`, docs/AI_HARVESTER.md), every day from
-  08:00 to 14:00 (the Mac's time, Chicago): the owner's window (2026-12-13), so the external disk is
-  not worked around the clock. It waits while the nightly publication runs, and stops by itself at
-  14:00 (OSCR_CS_UNTIL in the settings).
+  The AI and computer science HARVESTER (`oscr arxiv run`, docs/AI_HARVESTER.md). The owner's rule
+  (2026-12-13): it works all the time, except at the nightly publication's critical moments. It waits
+  while the nightly holds its lock and runs a step that works the external disk, the memory or the
+  line hard (everything but reconcile, search, community, contacts, forge, linkfeeds); it reads the
+  nightly's step in the main checkout's data/state/cycles.db.
+  KeepAlive/PathState: launchd keeps it alive as long as the external disk's folder holds oscr.ready,
+  and starts it again after a crash, at most once every 2 minutes (ThrottleInterval).
   Template: the installer's cs option replaces @ROOT@, @LOGS@, @CS@ and @MAIN@ (the main checkout,
   whose nightly lock it watches: it may run from a worktree of its own, ~/OSCR-cs).
 
@@ -13,8 +16,6 @@
 
   GitHub: the same token as the neuroscience harvester, asked every 2.5 s at most, and 3,000 requests
   of each hour left to the other one (net.QuotaLedger, OSCR_CS_GITHUB_INTERVAL, OSCR_CS_GITHUB_RESERVE).
-
-  If the Mac sleeps at 08:00, launchd starts it on wake-up; after 14:00 it ends at once.
 -->
 <plist version="1.0">
 <dict>
@@ -39,13 +40,18 @@
   <key>WorkingDirectory</key>
   <string>@ROOT@</string>
 
-  <key>StartCalendarInterval</key>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
   <dict>
-    <key>Hour</key>
-    <integer>8</integer>
-    <key>Minute</key>
-    <integer>0</integer>
+    <key>PathState</key>
+    <dict>
+      <key>@CS@/oscr.ready</key>
+      <true/>
+    </dict>
   </dict>
+  <key>ThrottleInterval</key>
+  <integer>120</integer>
 
   <key>ProcessType</key>
   <string>Background</string>

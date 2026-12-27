@@ -4,7 +4,8 @@ A second harvester reads the papers of arXiv's AI and computer science categorie
 database on the external disk, beside the neuroscience harvester (which reads Europe PMC and is
 unchanged). The full plan, in ten phases, was written on 2026-12-13 and accepted by the owner that
 day: the first wave of categories (cs.LG, cs.AI, cs.CL, cs.CV, cs.NE, stat.ML), the database in
-`/Volumes/Expansion/OSCR-heavy/cs/`, a fixed window from 08:00 to 14:00 (Chicago), new papers first
+`/Volumes/Expansion/OSCR-heavy/cs/`, a fixed window from 08:00 to 14:00 (Chicago; replaced the same day by the owner's rule "all the time,
+except at the nightly's critical moments", below), new papers first
 then 2025 then older years, the same GitHub token under a shared quota, arXiv's DOI as a paper's
 main name, nothing published on the site before phase 8.
 
@@ -100,16 +101,28 @@ tests `tests/test_quota_ledger.py`.
 
 ## Phase 4: the daily task on the external disk
 
-- **`oscr arxiv run`** (`arxivharvest.run_window`): the day's work, until `--until` (14:00 local
-  time by default, `OSCR_CS_UNTIL`). While the nightly publication holds its lock
-  (`data/state/nightly.lock`), it waits 10 minutes at a time. Otherwise it runs one pass over the
-  categories, then asks Crossref and DBLP about up to 500 papers, then rests an hour, and starts
-  again. A pass stops at 14:00 and as soon as the nightly starts (the lock is looked at once a
-  minute). Started after 14:00, it ends at once.
-- **The launchd task** `org.oscr.cs-harvester` (`tools/org.oscr.cs-harvester.plist`): every day at
-  08:00, at low priority, its database, cache and clones in `/Volumes/Expansion/OSCR-heavy/cs/`
-  (`OSCR_CS_HOME`), its log in `~/Library/Logs/oscr/cs-harvester.log`. It is installed apart, only
-  when asked: `tools/install_mac.sh --cs` (and `--cs-uninstall`).
+- **`oscr arxiv run`** (`arxivharvest.run_window`): the owner's rule of 2026-12-13, "it works all the
+  time, except at the critical moments". The first real day (13/12) showed why: the nightly
+  publication ran from 04:17 to 13:30, so a window from 08:00 to 14:00 left it 30 minutes.
+  - **A critical moment** (`critical_moment`) is the nightly publication holding its lock
+    (`data/state/nightly.lock`) while it runs a step that works the external disk, the memory or the
+    line hard: preflight, archive, export (the public database), dataset (the copy sent to Hugging
+    Face), deploy (the site's build and its upload), scripts, backup, and any step not named below.
+  - **The calm steps** (`CALM_STEPS`): reconcile, search, community, contacts, forge, linkfeeds. They
+    send a few rows over the network; the AI harvester works beside them.
+  - The nightly's step is read from the main checkout's `data/state/cycles.db`, opened read only.
+    Between two steps, or when that file cannot be read, the moment counts as critical.
+  - During a critical moment it waits 10 minutes at a time. Otherwise it runs one pass over the
+    categories, then asks Crossref and DBLP about up to 500 papers, then Hugging Face, then gives an
+    hour to the older papers and Papers with Code's links, and starts again. A pass stops as soon as a
+    critical moment begins (looked at once a minute).
+  - `--until HH:MM` (`OSCR_CS_UNTIL`) still ends the work at a fixed hour; empty, the default, never.
+- **The launchd task** `org.oscr.cs-harvester` (`tools/org.oscr.cs-harvester.plist`): kept alive
+  (`KeepAlive`, `PathState` on `oscr.ready` in its folder: nothing runs while the external disk is
+  unplugged), started again after a crash at most every 2 minutes, at low priority. Its database,
+  cache and clones are in `/Volumes/Expansion/OSCR-heavy/cs/` (`OSCR_CS_HOME`), its log in
+  `~/Library/Logs/oscr/cs-harvester.log`. It is installed apart, only when asked:
+  `tools/install_mac.sh --cs` (and `--cs-uninstall`); installed again, the task follows the new rule.
 - **From a worktree of its own.** The AI harvester may run from `~/OSCR-cs`, a git worktree at
   its branch, so the main checkout (`~/OSCR`, the nightly's) is not touched before the merge. It
   then watches the main checkout's nightly lock, named by `OSCR_NIGHTLY_LOCK` (the installer writes

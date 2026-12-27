@@ -5,7 +5,7 @@
 #   tools/install_mac.sh              install (or update) and start
 #   tools/install_mac.sh --uninstall  remove everything (the data stays)
 #   tools/install_mac.sh --wake       wake the Mac at 04:05 every day (asks for the password once)
-#   tools/install_mac.sh --cs         add the AI harvester (08:00-14:00, its database on the external disk)
+#   tools/install_mac.sh --cs         add the AI harvester (all the time but the nightly's critical steps, its database on the external disk)
 #
 # Three launchd tasks:
 #   org.oscr.harvester  the harvester, continuously and at low priority
@@ -41,8 +41,8 @@ if [[ ${1:-} == --wake ]]; then
   exit 0
 fi
 
-# The AI and computer science harvester (docs/AI_HARVESTER.md): its own task, every day 08:00-14:00,
-# its database on the external disk. Installed only when asked; `--cs-uninstall` removes it.
+# The AI and computer science harvester (docs/AI_HARVESTER.md): its own task, kept alive all the time
+# but the nightly's critical steps, its database on the external disk. Installed only when asked; `--cs-uninstall` removes it.
 if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
   task=org.oscr.cs-harvester
   if [[ $1 == --cs-uninstall ]]; then
@@ -58,6 +58,7 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
     exit 1
   fi
   mkdir -p $CS $AGENTS $LOGS
+  touch $CS/oscr.ready  # launchd keeps the task alive while this file is there (the disk mounted)
   new=$(mktemp)
   # The main checkout (the first worktree): its nightly lock is the one to wait for.
   MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}' || true)
@@ -72,7 +73,7 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
     sleep 1
   done
   launchctl print $DOMAIN/$task >/dev/null || { echo "  ✗ $task did not load"; exit 1; }
-  echo "Installed: $task, every day from 08:00 to 14:00, database $CS/oscr_cs.db"
+  echo "Installed: $task, all the time but the nightly's critical steps, database $CS/oscr_cs.db"
   echo "  Log: tail -f $LOGS/cs-harvester.log"
   exit 0
 fi

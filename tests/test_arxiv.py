@@ -307,6 +307,8 @@ def test_the_window_waits_for_the_nightly_then_works_and_rests_until_its_end(tmp
     opts = options(tmp_path)
     con = db.open_db(opts.db)
     clock = Clock(at("08:00"))
+    # The passes compare their deadline with the clock too: the test's, whatever the real hour.
+    monkeypatch.setattr(arxivharvest.time, "time", clock.now)
     # The nightly runs until 08:20.
     locked = lambda: clock.now() < at("08:20")
     done = arxivharvest.run_window(con, client, ["cs.LG"], opts, until="14:00", sources=tmp_path / "src",
@@ -337,10 +339,9 @@ def test_a_pass_stops_when_the_nightly_starts(tmp_path):
     assert db.cursor(con, "arxiv:cs.LG") == ""
 
 
-def test_the_launchd_task_starts_at_8_on_its_own_database():
+def test_the_launchd_task_runs_on_its_own_database():
     import plistlib
     d = plistlib.loads((Path(__file__).parents[1] / "tools" / "org.oscr.cs-harvester.plist").read_bytes())
-    assert d["StartCalendarInterval"] == {"Hour": 8, "Minute": 0} and "KeepAlive" not in d
     args = d["ProgramArguments"]
     assert args[args.index("--db") + 1] == "@CS@/oscr_cs.db" and args[-2:] == ["arxiv", "run"]
 
@@ -391,3 +392,68 @@ def test_from_a_worktree_the_main_checkouts_nightly_lock_is_watched(tmp_path, mo
                                    sleep=clock.sleep, now=clock.now)
     held.close()
     assert done["passes"] == 0 and done["waits"] >= 1 and client.asked == []
+
+
+# --- The owner's rule of 2026-12-13: all the time, except at the nightly's critical moments ----------
+
+def _cycles(path, step, status="running", cycle_status="running"):
+    import sqlite3
+    con = sqlite3.connect(path)
+    con.executescript("CREATE TABLE cycle(id INTEGER PRIMARY KEY, kind TEXT, started REAL, finished REAL, "
+                      "status TEXT, pid INTEGER, detail TEXT);"
+                      "CREATE TABLE step(id INTEGER PRIMARY KEY, cycle_id INTEGER, name TEXT, started REAL, "
+                      "finished REAL, status TEXT, detail TEXT);")
+    con.execute("INSERT INTO cycle(id, kind, status) VALUES (1, 'nightly', ?)", (cycle_status,))
+    con.execute("INSERT INTO step(cycle_id, name, status) VALUES (1, 'export', 'ok')")
+    if step is not None:
+        con.execute("INSERT INTO step(cycle_id, name, status) VALUES (1, ?, ?)", (step, status))
+    con.commit()
+    con.close()
+
+
+def test_nightly_step_reads_the_running_step(tmp_path):
+    db_ = tmp_path / "cycles.db"
+    assert arxivharvest.nightly_step(db_) is None  # no file
+    _cycles(db_, "deploy")
+    assert arxivharvest.nightly_step(db_) == "deploy"
+    db2 = tmp_path / "between.db"
+    _cycles(db2, None)
+    assert arxivharvest.nightly_step(db2) == ""  # between two steps
+    db3 = tmp_path / "done.db"
+    _cycles(db3, "search", status="ok", cycle_status="ok")
+    assert arxivharvest.nightly_step(db3) is None  # no publication running
+
+
+def test_critical_moment_only_when_the_lock_is_held_and_the_step_is_heavy(tmp_path):
+    from oscr import watchdog
+    state = tmp_path / "state"
+    state.mkdir()
+    lock = state / "nightly.lock"
+    _cycles(state / "cycles.db", "deploy")
+    assert not arxivharvest.critical_moment(lock)  # the lock is free: the step does not matter
+    held = watchdog.acquire_lock(lock)
+    try:
+        assert arxivharvest.critical_moment(lock)  # deploy: critical
+        _cycles(tmp_path / "calm.db", "search")
+        assert not arxivharvest.critical_moment(lock, tmp_path / "calm.db")  # a calm step
+        _cycles(tmp_path / "new.db", "some_new_step")
+        assert arxivharvest.critical_moment(lock, tmp_path / "new.db")  # unknown: critical
+        _cycles(tmp_path / "between.db", None)
+        assert arxivharvest.critical_moment(lock, tmp_path / "between.db")  # between two steps
+        assert arxivharvest.critical_moment(lock, tmp_path / "missing.db")  # unreadable steps
+    finally:
+        held.close()
+
+
+def test_no_until_means_no_end():
+    assert arxivharvest._clock_today("", 0.0) == float("inf")
+    assert arxivharvest._clock_today("always", 0.0) == float("inf")
+
+
+def test_the_task_is_kept_alive_while_the_disk_is_there():
+    import plistlib
+    from pathlib import Path as P
+    plist = plistlib.loads((P(__file__).parents[1] / "tools" / "org.oscr.cs-harvester.plist").read_bytes())
+    assert "StartCalendarInterval" not in plist
+    assert plist["RunAtLoad"] is True
+    assert plist["KeepAlive"]["PathState"] == {"@CS@/oscr.ready": True}

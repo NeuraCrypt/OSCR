@@ -398,8 +398,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
                          "sets: arXiv's set names, to check the categories; venues: where the papers "
                          "were published, from Crossref and DBLP (--max papers, 500 by default); run: "
-                         "passes and venues until --until, waiting while the nightly publication runs "
-                         "(launchd starts it at 08:00, tools/org.oscr.cs-harvester.plist); backfill: the "
+                         "passes and venues all the time, waiting while the nightly publication is at a critical "
+                         "step (launchd keeps it alive, tools/org.oscr.cs-harvester.plist); backfill: the "
                          "older papers, month by month back to --back-to; pwc-import: "
                          "Papers with Code's frozen links (Hugging Face, or --file); pwc-check: their "
                          "repositories, by git ls-remote (--max, 1,000 by default); pwc-stats: the figures "
@@ -413,8 +413,9 @@ def main(argv: list[str] | None = None) -> int:
     ax.add_argument("--back-to", dest="back_to", default=cfg.get("OSCR_CS_BACK_TO", "2025-01"),
                     help="backfill and run: the oldest month (YYYY-MM) to walk back to (2025 first)")
     ax.add_argument("--file", default="", help="pwc-import: a local Parquet, JSON or JSON-lines file")
-    ax.add_argument("--until", default=cfg.get("OSCR_CS_UNTIL", "14:00"),
-                    help="run: the local time the day's work ends (14:00, the owner's window 08:00-14:00)")
+    ax.add_argument("--until", default=cfg.get("OSCR_CS_UNTIL", ""),
+                    help="run: a local time (HH:MM) at which the work ends; empty, the default: never, "
+                         "the harvester works all the time but at the nightly's critical steps")
 
     d = sp.add_parser("doi", help="scan papers known by their DOI")
     d.add_argument("dois", nargs="*")
@@ -692,7 +693,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     opts = _options(a)
     if a.command == "arxiv" and a.action == "run" and not Path(a.db).parent.is_dir():
-        # launchd's 08:00 start with the external disk unplugged: never make /Volumes/Expansion/... on
+        # launchd's start with the external disk unplugged: never make /Volumes/Expansion/... on
         # the internal disk (the owner's rule: only the external disk grows).
         print(f"{Path(a.db).parent} is not there (the external disk is not mounted?): nothing done")
         return 0

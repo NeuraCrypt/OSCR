@@ -245,7 +245,48 @@ NIGHTLY_WAIT_S = 600.0
 LOCK_CHECK_S = 60.0
 
 
+#: The nightly's steps the AI harvester leaves alone (decided 2026-12-13 by the owner: "it works all the
+#: time, except at the critical moments"). They read or write the external disk hard (the archive, the
+#: public database, the copies sent to Hugging Face), need the Mac's memory (the site's build) or its
+#: line (the deployment). A step not named in CALM_STEPS counts as critical, so a new step is safe.
+CALM_STEPS = frozenset({"reconcile", "search", "community", "contacts", "forge", "linkfeeds"})
+
+
+def nightly_step(cycles_db: Path) -> str | None:
+    """The step the nightly publication is running now, read from its cycles.db (read only); "" between
+    two steps, None when no publication is running or the file cannot be read."""
+    import sqlite3
+    if not cycles_db.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{cycles_db}?mode=ro", uri=True, timeout=5)
+        try:
+            c = con.execute("SELECT id FROM cycle WHERE status = 'running' ORDER BY id DESC LIMIT 1").fetchone()
+            if not c:
+                return None
+            s = con.execute("SELECT name FROM step WHERE cycle_id = ? AND status = 'running' ORDER BY id DESC "
+                            "LIMIT 1", (c[0],)).fetchone()
+            return s[0] if s else ""
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+
+
+def critical_moment(lock: Path, cycles_db: Path | None = None) -> bool:
+    """Whether the AI harvester must wait now: the nightly publication holds its lock AND runs a step
+    outside CALM_STEPS (between two steps, or with its steps unreadable, it counts as critical)."""
+    from . import watchdog
+    if not watchdog.locked(lock):
+        return False
+    step = nightly_step(cycles_db or lock.parent / "cycles.db")
+    return step not in CALM_STEPS
+
+
 def _clock_today(hhmm: str, now: float) -> float:
+    """Today's `hhmm` (local time) as a time; no end at all when `hhmm` is empty ("always")."""
+    if not hhmm or hhmm == "always":
+        return float("inf")
     h, m = (int(x) for x in hhmm.split(":"))
     return datetime.fromtimestamp(now).replace(hour=h, minute=m, second=0, microsecond=0).timestamp()
 
@@ -263,18 +304,19 @@ def _lock_watch(locked: Callable[[], bool]) -> Callable[[], bool]:
 
 
 def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Options, *,
-               until: str = "14:00", initial_days: int = 7, venues: int = 500, back_to: str = "2025-01",
+               until: str = "", initial_days: int = 7, venues: int = 500, back_to: str = "2025-01",
                sources: Path | None = None, report: Callable[[str], None] = print,
                locked: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep,
                now: Callable[[], float] = time.time) -> dict[str, int]:
-    """`oscr arxiv run`: the AI harvester's day, started by launchd at 08:00 and ended at `until`
-    (local time, the Mac's: Chicago). The owner's rules: the external disk is not worked around the
-    clock, and the nightly publication comes first.
+    """`oscr arxiv run`: the AI harvester, kept alive by launchd (tools/org.oscr.cs-harvester.plist).
+    The owner's rule (2026-12-13): it works all the time, except at the nightly publication's critical
+    moments (`critical_moment`: the lock held and a step outside CALM_STEPS). `until` (local time,
+    "HH:MM") ends the work at that hour instead; empty, the default, it never ends by itself.
 
-    Until `until`: while the nightly publication holds its lock, wait; otherwise one pass over the
-    categories (interrupted at `until` or when the nightly starts), then the published venues of up to
-    `venues` papers (Crossref, DBLP), then their Hugging Face models and datasets, then an hour checking
-    Papers with Code's frozen links (oscr/pwc.py), or resting when none is due.
+    While a critical moment lasts, wait; otherwise one pass over the categories (interrupted at `until`
+    or when a critical moment begins), then the published venues of up to `venues` papers (Crossref,
+    DBLP), then their Hugging Face models and datasets, then an hour for the older papers and Papers with
+    Code's frozen links (oscr/pwc.py), or resting when none is due.
     Returns what was done."""
     from . import aipaper
     if locked is None:
@@ -283,8 +325,8 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
         from . import watchdog
         # Run from a worktree of its own (tools/install_mac.sh --cs), the nightly's lock is the main
         # checkout's: OSCR_NIGHTLY_LOCK names it.
-        lock = os.environ.get("OSCR_NIGHTLY_LOCK", "")
-        locked = (lambda: watchdog.locked(Path(lock))) if lock else watchdog.locked
+        lock = Path(os.environ.get("OSCR_NIGHTLY_LOCK", "") or watchdog.LOCK)
+        locked = lambda: critical_moment(lock)  # noqa: E731
     stop_nightly = _lock_watch(locked)
     categories = list(categories)
     done = {"passes": 0, "articles": 0, "with_code": 0, "venues": 0, "hugging_face": 0, "backfill_articles": 0,
@@ -296,7 +338,7 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
             return done
         if locked():
             done["waits"] += 1
-            report("the nightly publication is running: the AI harvester waits")
+            report("the nightly publication is at a critical step: the AI harvester waits")
             sleep(min(NIGHTLY_WAIT_S, max(1.0, end - now())))
             continue
         t = run_pass(con, client, categories, opts, initial_days=initial_days, deadline=end,
