@@ -1,7 +1,7 @@
 """The AI and computer science papers join the site (phase 8 of the second harvester, decided by the
 owner on 2026-12-27, who wanted to see their categories and papers on the site).
 
-The AI harvester (`oscr arxiv run`, docs/AI_HARVESTER.md) keeps its own database on the external disk
+The AI harvester (`oscr arxiv run`, docs/AI_HARVESTER.md) keeps its own database
 (`OSCR_CS_HOME`/oscr_cs.db) and never opens the neuroscience one. Every night, just before the export,
 this module copies its papers into the main database, so that the whole publication (the catalogue, the
 pages, the lists, the categories, the search, the API) handles them as it handles the others, unchanged.
@@ -42,8 +42,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-#: Where the AI harvester keeps its database by default (tools/org.oscr.cs-harvester.plist).
-DEFAULT_HOME = "/Volumes/Expansion/OSCR-heavy/cs"
+#: Where the AI harvester keeps its database by default (tools/org.oscr.cs-harvester.plist): on the
+#: internal disk, in the main checkout's data folder, since the external one is written once a night.
+DEFAULT_HOME = "data/cs"
+#: Its folder on the external disk, where its nightly transfer goes (`OSCR_CS_HEAVY`).
+DEFAULT_HEAVY = "/Volumes/Expansion/OSCR-heavy/cs"
 
 #: The facet of the arXiv categories (`aipaper.FACET` on the AI harvester's branch).
 FACET = "arxiv_area"
@@ -124,16 +127,15 @@ def database(cfg: dict[str, str]) -> Path:
 
 
 def files_database(cfg: dict[str, str]) -> Path:
-    """Where the AI papers' files' facts are kept: on the external disk, next to the AI database
+    """Where the AI papers' files' facts are kept: on the external disk, in the AI harvester's folder there
     (`OSCR_AI_FILES` to put it elsewhere). Never in the main database, on the internal disk, which must
     not grow with them (the owner's rule of 2026-11-07: only the external disk grows)."""
-    return Path(cfg.get("OSCR_AI_FILES") or database(cfg).parent / FILES_NAME)
+    return Path(cfg.get("OSCR_AI_FILES") or Path(cfg.get("OSCR_CS_HEAVY") or DEFAULT_HEAVY) / FILES_NAME)
 
 
 def open_files(con: sqlite3.Connection, path: Path) -> tuple[sqlite3.Connection, bool]:
     """The files' facts database, its `file` table made like the main database's. Returns it, and True
     when its table was (re)made: empty, it needs every paper's files again."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     fcon = sqlite3.connect(path, timeout=30)
     fcon.execute("PRAGMA journal_mode = WAL")
     fcon.execute("PRAGMA synchronous = NORMAL")
@@ -247,7 +249,7 @@ class _Copy:
         self.ops.append(lambda: target.executemany(sql, args) if many else target.execute(sql, args))
 
     def flush(self) -> None:
-        """The writes gathered, in one short transaction: every slow read of the external disk happened
+        """The writes gathered, in one short transaction: every read of the AI database happened
         before it, so the neuroscience harvester, writing to the same database, never waits long."""
         ops, self.ops = self.ops, []
         try:
@@ -266,16 +268,21 @@ class _Copy:
 def import_papers(con: sqlite3.Connection, ai_db: Path, *, files: Path | None = None, everything: bool = False,
                   report: Callable[[str], None] = print, now: float | None = None) -> dict[str, int]:
     """Copy the AI harvester's papers into `con` (the main database), their files' facts into `files`
-    (default: next to `ai_db`, on the external disk). Only the papers changed since the last import (and
+    (default: next to `ai_db`). Only the papers changed since the last import (and
     those the main database lacks), unless `everything`. Returns the counts."""
     counts = {"papers": 0, "skipped_known": 0, "repositories": 0, "files": 0, "shared": 0}
     if not ai_db.exists():
-        report(f"AI papers: {ai_db} is not there (the external disk unplugged?): nothing copied tonight")
+        report(f"AI papers: {ai_db} is not there: nothing copied tonight")
+        return counts
+    files = files or ai_db.parent / FILES_NAME
+    if not files.parent.is_dir():
+        # Never made: under an unplugged disk's name, the folder would fill the internal one.
+        report(f"AI papers: {files.parent} is not there (the external disk unplugged?): nothing copied tonight")
         return counts
     started = time.time() if now is None else now
     uri = "file:" + quote(str(ai_db)) + "?mode=ro"
     src = sqlite3.connect(uri, uri=True, timeout=30)
-    fcon, made = open_files(con, files or ai_db.parent / FILES_NAME)
+    fcon, made = open_files(con, files)
     try:
         con.commit()
         _import(_Copy(con, src, fcon), everything or made, counts, report)
@@ -365,7 +372,8 @@ def _copy_batch(cp: _Copy, ids: list[str], per_article: Iterable[str], counts: d
         # external disk; the list replaced whole. None stays in the main one.
         cp.later(f"DELETE FROM file WHERE repo IN ({rmarks})", part)
         cp.later(f"DELETE FROM file WHERE repo IN ({rmarks})", part, into=cp.fcon)
-        counts["files"] += cp.put("file", f"repo IN ({rmarks})", part, how="INSERT OR REPLACE", skip=("text",),
+        counts["files"] += cp.put("file", f"repo IN ({rmarks})", part, how="INSERT OR REPLACE",
+                                  skip=("text", "archived"),
                                   into=cp.fcon)
         for t in ("repo_tool", "repo_feature"):
             if cp.both(t) and "repo" in cp.common(t):

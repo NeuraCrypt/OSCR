@@ -119,7 +119,17 @@ def test_the_arxiv_categories_are_named():
     assert entities._category_name("arxiv_area", "quant-ph") == "quant-ph"
 
 
-def test_an_unplugged_disk_copies_nothing(tmp_path):
+def test_an_unplugged_external_disk_copies_nothing_and_makes_no_folder(tmp_path):
+    ai, _ = _ai_world(tmp_path / "ai.db")
+    ai.close()
+    main = db.open_db(tmp_path / "main.db")
+    said = []
+    gone = tmp_path / "Volumes" / "Expansion" / "cs" / aiimport.FILES_NAME
+    assert aiimport.import_papers(main, tmp_path / "ai.db", files=gone, report=said.append)["papers"] == 0
+    assert "not there" in said[0] and not (tmp_path / "Volumes").exists()
+
+
+def test_an_ai_database_that_is_not_there_copies_nothing(tmp_path):
     main = db.open_db(tmp_path / "main.db")
     said = []
     assert aiimport.import_papers(main, tmp_path / "missing.db", report=said.append)["papers"] == 0

@@ -24,9 +24,10 @@ def state_fingerprint() -> list[tuple[int, int] | None]:
 
 @pytest.fixture(autouse=True)
 def no_real_ai_database(monkeypatch, tmp_path):
-    """The nightly copies the AI harvester's papers from its database on the external disk
-    (oscr/aiimport.py): never in a test, which would copy the owner's real papers."""
+    """The nightly copies the AI harvester's papers from its database, their files' facts to the external
+    disk (oscr/aiimport.py): never in a test, which would copy the owner's real papers."""
     monkeypatch.setattr(aiimport, "DEFAULT_HOME", str(tmp_path / "no-ai-harvester"))
+    monkeypatch.setattr(aiimport, "DEFAULT_HEAVY", str(tmp_path / "no-external-disk"))
 
 
 @pytest.fixture(autouse=True)

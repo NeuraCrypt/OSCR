@@ -33,6 +33,8 @@ STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset":
 STEP_LIMIT_S = 3600
 #: A resumption with less time than this before the night's end does not start: the 04:17 run is near.
 MIN_START_S = 20 * 60
+#: The harvester's old cache answers leave for the external disk at the export's start, this long at most.
+COLD_CACHE_S = 15 * 60
 
 
 class NightTooLong(Exception):
@@ -145,6 +147,19 @@ def _heavy_every(cfg: dict[str, str]) -> float:
     return max(days, 0.0)
 
 
+def _old_cache(client: Any, heavy: Path | None, say: Callable[[str], None]) -> None:
+    """The harvester's cache is on the internal disk; its old answers go to the external one here, once a
+    night, with the publication's own work on that disk (oscr/coldcache.py). Never a reason to stop."""
+    from . import coldcache
+    cache = getattr(client, "cache", None)
+    if heavy is None or cache is None or Path(cache.folder).is_symlink():
+        return
+    try:
+        say(str(coldcache.move_old(Path(cache.folder), heavy.parent / "cache", deadline=time.time() + COLD_CACHE_S)))
+    except OSError as e:
+        say(f"cache: not moved tonight ({e})")
+
+
 def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, cloudflare: str,
         resume: bool = False) -> int:
     def say(message: str) -> None:
@@ -246,6 +261,8 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
             with cycles.step(cid, "export"), limited("export", until):
                 if (adopted := lots.adopt(publish.WEBSITE / "public" / "scripts")):
                     say(f"script lots: the {adopted} lots online are kept as they are, in {lots.lots}")
+                heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
+                _old_cache(client, heavy, say)
                 # The AI and computer science papers (phase 8, oscr/aiimport.py): copied from the AI
                 # harvester's database first. A failure costs them tonight's copy, never the export.
                 if ai_on:
@@ -254,7 +271,6 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
                     except sqlite3.Error as e:
                         con.rollback()
                         say(f"AI papers: not copied tonight ({e})")
-                heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
                 every = _heavy_every(cfg)
                 # Their files' facts stay on the external disk: read from there, as one table with the others.
                 with ai_files():
