@@ -64,6 +64,8 @@ FACT_WORDS = {
     "missing": "The paper states this setting; the machine found no code that sets it.",
     "undocumented": "The code applies this setting; the paper never states it.",
 }
+# Alpha is a match when one value is half the other (findings.same_kind): said, since the two numbers differ.
+HALF_ALPHA = "One value is half the other, as when a two-sided test at 0.05 puts 0.025 on each side."
 MODEL_WORDS = {
     "different": "The local model confirmed the difference.",
     "same": "The local model found no difference: the rules were probably wrong.",
@@ -147,6 +149,13 @@ def _status(f: sqlite3.Row) -> str:
     return f["verdict"]
 
 
+def _half_alpha(f: sqlite3.Row) -> bool:
+    try:
+        return f["kind"] == "alpha" and not findings.same((float(f["paper_value"]),), (float(f["code_value"]),))
+    except (TypeError, ValueError):
+        return False
+
+
 def _fact(f: sqlite3.Row, paragraphs: dict[int, str], files: dict[tuple[str, str], str],
           model: dict[int, str]) -> dict:
     lines, at = _code_lines(files.get((f["repo"], f["path"])), f["line"])
@@ -157,7 +166,7 @@ def _fact(f: sqlite3.Row, paragraphs: dict[int, str], files: dict[tuple[str, str
         "finding": f["id"],
         "setting": SETTING[f["kind"]],
         "status": status,
-        "words": FACT_WORDS[status],
+        "words": HALF_ALPHA if status == "match" and _half_alpha(f) else FACT_WORDS[status],
         "paper": {"says": _value(f["paper_value"], f["unit"]), "sentence": sentence},
         "code": {"sets": _value(f["code_value"], f["unit"]), "repo": f["repo"] or "", "path": f["path"] or "",
                  "line": at, "lines": lines,
@@ -189,6 +198,15 @@ def select(rows: list[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
         return kept
 
     by = {s: [r for r in rows if _status(r) == s] for s in ("gap", "not_found", "match", "missing", "undocumented")}
+    # "Never stated in the paper" is false when the same value of the same setting is a match elsewhere.
+    stated = {(r["kind"], r["code_value"]) for r in by["match"]}
+    by["undocumented"] = [r for r in by["undocumented"] if (r["kind"], r["code_value"]) not in stated]
+    # A paper often states two values of one setting (the amplifier's filter, then the analysis's). The code of
+    # the second is no difference from the first: no code was found for the first, and that is what is said.
+    second = [r for r in by["not_found"] if (r["kind"], r["code_value"]) in stated]
+    by["not_found"] = [r for r in by["not_found"] if (r["kind"], r["code_value"]) not in stated]
+    by["missing"] += [dict(r) | {"code_value": "", "repo": "", "path": "", "line": None, "other_values": "[]"}
+                      for r in second]
     return {
         "differences": fresh(by["gap"]) + fresh(by["not_found"]),
         "matches": fresh(by["match"])[:MAX_MATCHES],

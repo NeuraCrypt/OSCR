@@ -21,11 +21,13 @@ Any researcher with an ORCID iD can apply. The journal looks first for PhD stude
 
 ## How to join
 
-1. [Apply](/apply.html). The form has eight questions, among them an exercise on a short excerpt of a paper and its code.
-2. The editors read the application.
+1. [Apply](/apply.html). The form has eight questions, among them an exercise on a short excerpt of a paper and its code. You can read them all before you sign in.
+2. The editors read the application. The answer appears on [your account page](/account.html).
 3. If you are accepted, you join a named cohort for 6 months.
-4. You do [3 training reviews](/reviewers/training/), read by an editor.
-5. Then you review real dossiers.
+4. You ask for a paper from your account when you have time. The first three are [training reviews](/reviewers/training/), read by an editor.
+5. Then you review real dossiers, one at a time, each within 21 days.
+
+Reviewers are volunteers: the work is not paid.
 
 ## Read more
 

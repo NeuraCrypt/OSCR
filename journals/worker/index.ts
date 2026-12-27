@@ -8,10 +8,11 @@
 import { json, problem, readCookie } from "../../website/worker/account/http.ts";
 import { SESSION_COOKIE } from "../../website/worker/account/session.ts";
 import config from "../ui/config.json" with { type: "json" };
+import { nextReview } from "./pool.ts";
 import { callback, me, ready, signedIn, signout, start } from "./auth.ts";
 import { editor } from "./editor.ts";
 import { now, type JournalsEnv } from "./env.ts";
-import { applyGet, applyPost, authorDossiers, authorGet, authorReply } from "./people.ts";
+import { applyGet, applyPost, applyWithdraw, authorDossiers, authorGet, authorReply } from "./people.ts";
 import { macDossier, macZenodo } from "./mac.ts";
 import { macFigure, macFigureRemove, servedFigure } from "./figures.ts";
 import { reportMapResponse } from "./map.ts";
@@ -132,7 +133,8 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
   if (subFile && request.method === "POST") return submitUpload(w, env, request, Number(subFile[1]), t);
   if (path === "/api/my/submissions" && get) return mySubmissions(w);
   if (path === "/api/my/reviews" && get) return myReviews(w);
-  const rv = /^\/api\/review\/(\d+)(?:\/(open|answer|flag|finish))?$/.exec(path);
+  if (path === "/api/my/next" && request.method === "POST") return nextReview(w, t);
+  const rv = /^\/api\/review\/(\d+)(?:\/(open|answer|flag|finish|release))?$/.exec(path);
   if (rv) {
     if (!rv[2]) return get ? getReview(w, Number(rv[1])) : problem(405, "method_not_allowed", "Use GET.", w.cookies);
     return get ? problem(405, "method_not_allowed", "Use POST.", w.cookies) : reviewPost(w, request, Number(rv[1]), rv[2], t);
@@ -143,6 +145,7 @@ export async function route(request: Request, env: JournalsEnv): Promise<Respons
     if (!au[2]) return get ? authorGet(w, Number(au[1])) : problem(405, "method_not_allowed", "Use GET.", w.cookies);
     return get ? problem(405, "method_not_allowed", "Use POST.", w.cookies) : authorReply(w, request, Number(au[1]), t);
   }
-  if (path === "/api/apply") return get ? applyGet(w) : applyPost(w, request, t);
+  if (path === "/api/apply") return get ? applyGet(w, env) : applyPost(w, env, request, t);
+  if (path === "/api/apply/withdraw" && request.method === "POST") return applyWithdraw(w);
   return json({ error: { code: "not_found", message: "No such route." } }, 404, w.cookies);
 }

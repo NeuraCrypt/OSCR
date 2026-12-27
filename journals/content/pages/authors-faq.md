@@ -19,7 +19,11 @@ No. A report gives the place in your code (the file, the line and the commit), n
 
 ### Can the review hurt my paper? {#hurt}
 
-The report says what was found, with your answers next to each finding. You see every finding before any reviewer does, and you have 14 days to answer. If a difference does not change a result, you can say so, and the reviewers read your reason.
+The report says what was found, with your answers next to each finding. When you submit the paper, you see every finding before any reviewer does, and you have 14 days to answer. If a difference does not change a result, you can say so, and the reviewers read your reason.
+
+### The journal reviews my paper and I did not submit it. Why? {#chosen}
+
+The journal also reviews published papers that the Open Scientific Code Registry knows, when the paper is under CC BY or CC0 and its code is public. Sign in with the ORCID iD listed on your paper: the dossier is in [your account](/account.html), and you can answer each finding until the editor closes the review. The journal does not send you an email about it. Your answers are published with the report. If you think a finding is wrong after that, you can [appeal](/policies/appeals/).
 
 ### Can I withdraw my paper? {#withdraw}
 
@@ -43,4 +47,4 @@ Researchers who applied, were accepted and finished three training reviews. They
 
 ### How long does a review take? {#time}
 
-You have 14 days to answer the findings. Each reviewer then has 21 days. The editor signs when the reviews are finished.
+You have 14 days to answer the findings of a paper you submitted. Each reviewer then has 21 days. The editor signs when the reviews are finished.

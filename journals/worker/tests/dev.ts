@@ -41,12 +41,12 @@ const { editor, author, r1, r2, r3 } = people;
 const ok = async (p: Promise<Response>) => { const r = await p; if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json(); };
 const app = (hours = "10") => ({
   answers: { position: "Third-year PhD student, cognitive neuroscience", field: many(50), code: many(90), review: many(45), motivation: many(130), exercise: many(160), conflicts: many(12), hours },
-  sponsor: "", consents: { honour: true, term: true, signed: true, public: true },
+  languages: ["Python", "MATLAB"], sponsor: "", consents: { honour: true, term: true, signed: true, public: true },
 });
-await ok(editor.post("/api/editor/cohort", { id: "berger-2027", name: "Hans Berger cohort" }));
+await ok(editor.post("/api/editor/cohort", { id: "caton-2027", name: "Richard Caton cohort" }));
 for (const b of [r1, r2]) {
   await ok(b.post("/api/apply", app()));
-  await ok(editor.post("/api/editor/decide", { orcid: b.orcid, decision: "accepted", cohort: "berger-2027", note: "" }));
+  await ok(editor.post("/api/editor/decide", { orcid: b.orcid, decision: "accepted", cohort: "caton-2027", note: "" }));
 }
 await ok(r3.post("/api/apply", app("6")));
 
@@ -93,6 +93,14 @@ for (const b of [r1, r2]) await ok(editor.post("/api/editor/assign", { dossier: 
 await ok(r1.post(`/api/review/${two}/answer`, { card: "c01", answer: "detail", justification: JUST }));
 // A third dossier still with the authors.
 const three = (await ok(editor.post("/api/editor/dossier", { dossier: paper("10.5555/local.test.3", "Sleep spindles and memory consolidation (local test)") }))).id;
+// Papers of the registry, open at once, and the papers everyone trains on (`oscr journals upload`).
+for (const [route, k] of [["training", 3], ["registry", 4]] as const) {
+  for (let i = 1; i <= k; i++) {
+    const d = { ...paper(`10.5555/${route}.${i}`, `${route === "training" ? "Training paper" : "Registry paper"} ${i} (local test)`), profile: { language: i % 2 ? "Python" : "MATLAB" } };
+    d.paper = { ...d.paper, authors_orcid: route === "registry" && i === 1 ? [IDS.author] : [] };
+    await ok(w.browser().fetch("/api/mac/dossier", { method: "POST", headers: { Authorization: `Bearer ${w.env.MAC_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ dossier: d, route }) }));
+  }
+}
 
 const cookies = Object.fromEntries(Object.entries(people).map(([k, b]) => [k, [...b.jar].map(([name, value]) => ({ name, value }))]));
 writeFileSync(process.argv[2] ?? "/tmp/journals-cookies.json", JSON.stringify({ port: PORT, dossiers: { published: one, review: two, authors: three }, cookies }, null, 1));

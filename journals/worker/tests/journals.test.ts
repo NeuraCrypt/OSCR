@@ -26,6 +26,7 @@ function application(over: Record<string, string> = {}) {
       field: many(50), code: many(90), review: many(45), motivation: many(130), exercise: many(160), conflicts: many(12), hours: "10",
       ...over,
     },
+    languages: ["Python", "MATLAB"],
     sponsor: "",
     consents: { honour: true, term: true, signed: true, public: true },
   };

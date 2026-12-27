@@ -9,7 +9,8 @@
 //                                                            editor reviews without a term or training)
 //   POST /api/editor/feedback      {dossier, orcid, text}    the editor's note on a training review
 //   GET  /api/editor/applications                            the applications, pending first
-//   POST /api/editor/decide        {orcid, decision, cohort, note}   accepted: reviewer for 6 months
+//   POST /api/editor/decide        {orcid, decision, cohort, note}   accepted: reviewer for 6 months; the candidate
+//                                                            who left an address is told, then it is blanked
 //   GET  /api/editor/cohorts                                 the cohorts, newest first
 //   POST /api/editor/cohort        {id, name}                a cohort, named after a pioneer
 //   POST /api/editor/publish       {dossier, level, summary} the report, its number, frozen (a submitted paper's
@@ -23,6 +24,7 @@ import type { Who } from "./auth.ts";
 import { DAY } from "./env.ts";
 import type { JournalsEnv } from "./env.ts";
 import { dossierRow } from "./review.ts";
+import { messages, sendMail } from "./mail.ts";
 import { editorList, reportPublished } from "./submit.ts";
 import { agreement, score, type Dossier } from "./score.ts";
 import { clean, openLicence, words } from "./text.ts";
@@ -55,29 +57,41 @@ async function upload(w: Who, request: Request, t: number) {
   return keepDossier(w.db, body?.dossier, t, w.cookies);
 }
 
+/** Which way a dossier goes (migrations/d1-journals/0007_recruitment.sql). */
+export const ROUTES = ["authors", "registry", "training"] as const;
+export type Route = (typeof ROUTES)[number];
+
 /** Checks and keeps one dossier (the editor's page, or the Mac's `oscr journals upload`). The same paper
  *  is never open twice: a second dossier waits until the first is published. */
-export async function keepDossier(db: D1Database, d: unknown, t: number, cookies: string[] = []): Promise<Response> {
+export async function keepDossier(db: D1Database, d: unknown, t: number, cookies: string[] = [], route: Route = "authors"): Promise<Response> {
   if (!validDossier(d)) return problem(400, "bad_dossier", "This is not a dossier of format oscr-journals-dossier-2.", cookies);
   if ((d as unknown as { demo?: boolean }).demo) return problem(400, "demo", "The example dossier is not a paper.", cookies);
   const open = await db.prepare("SELECT id FROM dossiers WHERE doi = ? AND status != 'published'").bind(d.paper.doi).first<{ id: number }>();
   if (open) return problem(409, "open", `This paper already has an open dossier (${open.id}).`, cookies);
-  const r = await db
-    .prepare("INSERT INTO dossiers (doi, body, authors_due, created_at) VALUES (?, ?, ?, ?)")
-    .bind(d.paper.doi, JSON.stringify(d), t + AUTHORS_DAYS * DAY, t)
-    .run();
-  return json({ ok: true, id: r.meta.last_row_id, authors_due: t + AUTHORS_DAYS * DAY }, 200, cookies);
+  // Only the authors' route starts with them; the others are open for review at once.
+  const first = route === "authors";
+  const due = first ? t + AUTHORS_DAYS * DAY : 0;
+  const language = (d as { profile?: { language?: unknown } }).profile?.language;
+  const [r] = await db.batch([
+    db
+      .prepare("INSERT INTO dossiers (doi, body, status, authors_due, created_at, route, title, language) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(d.paper.doi, JSON.stringify(d), first ? "authors" : "review", due, t, route, clean(d.paper.title, 500), clean(language, 40)),
+    db
+      .prepare("INSERT OR IGNORE INTO dossier_authors (orcid, dossier_id) SELECT o.value, d.id FROM dossiers d, json_each(d.body, '$.paper.authors_orcid') o WHERE d.id = (SELECT MAX(id) FROM dossiers WHERE doi = ?) AND o.value IS NOT NULL")
+      .bind(d.paper.doi),
+  ]);
+  return json({ ok: true, id: r.meta.last_row_id, authors_due: due, route }, 200, cookies);
 }
 
 async function list(w: Who) {
   const rows = await w.db
     .prepare(
-      "SELECT d.id, d.doi, d.status, d.authors_due, d.created_at, json_extract(d.body, '$.paper.title') AS title, " +
+      "SELECT d.id, d.doi, d.status, d.route, d.language, d.authors_due, d.created_at, d.title, " +
         "(SELECT COUNT(*) FROM assignments a WHERE a.dossier_id = d.id AND a.training = 0) AS reviewers, " +
         "(SELECT COUNT(*) FROM reviews r JOIN assignments a ON a.dossier_id = r.dossier_id AND a.person_id = r.person_id WHERE r.dossier_id = d.id AND a.training = 0) AS finished, " +
         "(SELECT COUNT(*) FROM assignments a WHERE a.dossier_id = d.id AND a.training = 1) AS training, " +
         "(SELECT COUNT(*) FROM author_replies x WHERE x.dossier_id = d.id) AS author_replies, " +
-        "(SELECT id FROM reports p WHERE p.dossier_id = d.id) AS report FROM dossiers d ORDER BY d.created_at DESC LIMIT 200",
+        "(SELECT id FROM reports p WHERE p.dossier_id = d.id) AS report FROM dossiers d ORDER BY d.created_at DESC, d.id DESC LIMIT 500",
     )
     .all();
   return json({ dossiers: rows.results }, 200, w.cookies);
@@ -125,13 +139,14 @@ export async function gather(w: Who, id: number) {
 async function view(w: Who, id: number) {
   const g = await gather(w, id);
   if (!g) return problem(404, "not_found", "No such dossier.", w.cookies);
-  return json({ id, status: g.row.status, authors_due: g.row.authors_due, dossier: g.dossier, reviewers: g.reviewers.map(({ person_id: _, ...p }) => p), author_replies: g.author_replies, agreement: g.agreement }, 200, w.cookies);
+  return json({ id, status: g.row.status, route: g.row.route, authors_due: g.row.authors_due, dossier: g.dossier, reviewers: g.reviewers.map(({ person_id: _, ...p }) => p), author_replies: g.author_replies, agreement: g.agreement }, 200, w.cookies);
 }
 
 async function status(w: Who, body: Record<string, unknown> | null) {
   const id = Number(body?.dossier);
   const row = Number.isInteger(id) ? await dossierRow(w, id) : null;
   if (!row) return problem(404, "not_found", "No such dossier.", w.cookies);
+  if (row.route === "training") return problem(409, "training", "A training dossier stays open: it is never decided or published.", w.cookies);
   if (NEXT[row.status] !== body?.status) return problem(409, "bad_step", `A dossier goes ${row.status} -> ${NEXT[row.status] ?? "(published)"}.`, w.cookies);
   await w.db.prepare("UPDATE dossiers SET status = ? WHERE id = ? AND status = ?").bind(body.status, id, row.status).run();
   return json({ ok: true, status: body.status }, 200, w.cookies);
@@ -143,6 +158,7 @@ async function assign(w: Who, body: Record<string, unknown> | null, t: number) {
   if (!row) return problem(404, "not_found", "No such dossier.", w.cookies);
   const training = body?.training === true;
   if (!training && (row.status === "decided" || row.status === "published")) return problem(409, "closed", "This dossier is decided.", w.cookies);
+  if (!training && row.route === "training") return problem(409, "training", "This dossier is for training reviews only.", w.cookies);
   const orcid = orcidId(body?.orcid);
   const p = orcid ? await w.db.prepare("SELECT id, role, term_ends FROM people WHERE orcid = ?").bind(orcid).first<{ id: string; role: string; term_ends: number | null }>() : null;
   if (!p) return problem(404, "unknown_person", "This ORCID iD has never signed in to the journals.", w.cookies);
@@ -188,30 +204,35 @@ async function feedback(w: Who, body: Record<string, unknown> | null, t: number)
 
 async function applications(w: Who) {
   const rows = await w.db
-    .prepare("SELECT p.orcid, p.display_name, a.answers, a.sponsor, a.status, a.submitted_at, a.decided_at, a.note FROM applications a JOIN people p ON p.id = a.person_id ORDER BY a.status != 'pending', a.submitted_at LIMIT 500")
+    .prepare("SELECT p.orcid, p.display_name, a.answers, a.languages, a.email != '' AS mail, a.sponsor, a.status, a.submitted_at, a.decided_at, a.note FROM applications a JOIN people p ON p.id = a.person_id ORDER BY a.status != 'pending', a.submitted_at LIMIT 500")
     .all<Record<string, unknown>>();
-  return json({ applications: rows.results.map((r) => ({ ...r, answers: JSON.parse(String(r.answers)) })) }, 200, w.cookies);
+  return json({ applications: rows.results.map((r) => ({ ...r, answers: JSON.parse(String(r.answers)), languages: JSON.parse(String(r.languages)) })) }, 200, w.cookies);
 }
 
-async function decide(w: Who, body: Record<string, unknown> | null, t: number) {
+async function decide(w: Who, body: Record<string, unknown> | null, t: number, name: string, env: JournalsEnv, origin: string) {
   const orcid = orcidId(body?.orcid);
   const p = orcid ? await w.db.prepare("SELECT id FROM people WHERE orcid = ?").bind(orcid).first<{ id: string }>() : null;
-  const app = p ? await w.db.prepare("SELECT status FROM applications WHERE person_id = ?").bind(p.id).first<{ status: string }>() : null;
+  const app = p ? await w.db.prepare("SELECT status, email FROM applications WHERE person_id = ?").bind(p.id).first<{ status: string; email: string }>() : null;
   if (!p || !app) return problem(404, "not_found", "No application from this ORCID iD.", w.cookies);
   const decision = body?.decision;
   if (decision !== "accepted" && decision !== "declined") return problem(400, "bad_decision", "Accept or decline.", w.cookies);
   const note = clean(body?.note, 2000);
+  // The one message an address was given for; the address is blanked with the decision, sent or not.
+  const tell = async (accepted: boolean) => {
+    const m = accepted ? messages.accepted(name, origin) : messages.declined(name, origin);
+    return !!app.email && (await sendMail(env, app.email, m.subject, m.text));
+  };
   if (decision === "declined") {
-    await w.db.prepare("UPDATE applications SET status = 'declined', decided_at = ?, note = ? WHERE person_id = ?").bind(t, note, p.id).run();
-    return json({ ok: true }, 200, w.cookies);
+    await w.db.prepare("UPDATE applications SET status = 'declined', decided_at = ?, note = ?, email = '' WHERE person_id = ?").bind(t, note, p.id).run();
+    return json({ ok: true, told: await tell(false) }, 200, w.cookies);
   }
   const cohort = typeof body?.cohort === "string" ? await w.db.prepare("SELECT id FROM cohorts WHERE id = ?").bind(body.cohort).first<{ id: string }>() : null;
   if (!cohort) return problem(400, "bad_cohort", "Name the cohort the reviewer joins.", w.cookies);
   await w.db.batch([
-    w.db.prepare("UPDATE applications SET status = 'accepted', decided_at = ?, note = ? WHERE person_id = ?").bind(t, note, p.id),
+    w.db.prepare("UPDATE applications SET status = 'accepted', decided_at = ?, note = ?, email = '' WHERE person_id = ?").bind(t, note, p.id),
     w.db.prepare("UPDATE people SET role = 'reviewer', cohort = ?, term_ends = ? WHERE id = ?").bind(cohort.id, t + TERM_DAYS * DAY, p.id),
   ]);
-  return json({ ok: true, term_ends: t + TERM_DAYS * DAY }, 200, w.cookies);
+  return json({ ok: true, term_ends: t + TERM_DAYS * DAY, told: await tell(true) }, 200, w.cookies);
 }
 
 async function cohort(w: Who, body: Record<string, unknown> | null, t: number) {
@@ -315,7 +336,7 @@ export async function editor(w: Who, env: JournalsEnv, request: Request, path: s
     case "/api/editor/feedback":
       return feedback(w, body, t);
     case "/api/editor/decide":
-      return decide(w, body, t);
+      return decide(w, body, t, name, env, new URL(request.url).origin);
     case "/api/editor/cohort":
       return cohort(w, body, t);
     case "/api/editor/publish":

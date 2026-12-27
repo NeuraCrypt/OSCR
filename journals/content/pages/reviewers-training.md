@@ -7,7 +7,7 @@ draft: no
 ---
 ## What a training review is
 
-A training review is a full review of a real paper and its code, from papers the registry knows. It follows the same steps as a real review: the facts, the four questions, the reasons, the assessment.
+A training review is a full review of a real paper and its code, from papers the registry knows. Every new reviewer trains on the same few papers, so that an editor can compare how different people judge the same code. It follows the same steps as a real review: the facts, the four questions, the reasons, the assessment.
 
 A training review is never published. An editor reads it and writes a note to the reviewer: what was right, what was missing, how an answer could be better.
 
@@ -17,7 +17,7 @@ Three reviews let a new reviewer see three different labs, three ways of writing
 
 ## After the training
 
-When three training reviews are finished, the reviewer can receive real dossiers. The editors are not required to do training reviews, because they set the standard that the training teaches.
+When three training reviews are finished, the next paper the reviewer asks for is a real one. The editors are not required to do training reviews, because they set the standard that the training teaches.
 
 ## The cohort
 

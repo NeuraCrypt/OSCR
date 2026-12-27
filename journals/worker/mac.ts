@@ -3,12 +3,13 @@
 // the same token as the secret MAC_TOKEN. Nothing else is written this way, and a DOI once set never changes.
 //
 //   POST /api/mac/zenodo    Authorization: Bearer <token>   {report, doi}
-//   POST /api/mac/dossier   Authorization: Bearer <token>   {dossier, submission?}   checked like the editor's
-//                           upload; with a submission, its submitter answers as the author (submit.ts)
+//   POST /api/mac/dossier   Authorization: Bearer <token>   {dossier, submission?, route?}   checked like the
+//                           editor's upload; with a submission, its submitter answers as the author (submit.ts);
+//                           route: "registry" (open for review at once) or "training" (never published)
 
 import { readJson } from "../../website/worker/account/guard.ts";
 import { json, problem } from "../../website/worker/account/http.ts";
-import { keepDossier, MAX_DOSSIER } from "./editor.ts";
+import { keepDossier, MAX_DOSSIER, ROUTES } from "./editor.ts";
 import type { JournalsEnv } from "./env.ts";
 import { fromMac, notMac } from "./macauth.ts";
 import { linkDossier, openSubmission } from "./submit.ts";
@@ -27,7 +28,9 @@ export async function macDossier(request: Request, env: JournalsEnv, t: number):
     const authors = Array.isArray(d?.paper?.authors_orcid) ? d.paper.authors_orcid : [];
     if (!authors.includes(open.orcid)) return problem(400, "author", "A submission's dossier names its submitter among the authors.");
   }
-  const res = await keepDossier(env.JOURNALS!, body?.dossier, t);
+  const route = body?.route === undefined ? "authors" : ROUTES.find((r) => r === body.route);
+  if (!route || (sub !== null && route !== "authors")) return problem(400, "bad_route", "A dossier goes to its authors, or is a registry or a training one; a submission always goes to its authors.");
+  const res = await keepDossier(env.JOURNALS!, body?.dossier, t, [], route);
   if (sub !== null && res.status === 200) {
     const kept = (await res.clone().json()) as { id: number };
     await linkDossier(env.JOURNALS!, env, sub, kept.id, new URL(request.url).origin, t);

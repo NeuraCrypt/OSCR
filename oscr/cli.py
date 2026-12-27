@@ -377,14 +377,25 @@ def main(argv: list[str] | None = None) -> int:
     jo = sp.add_parser("journals", help="OSCR Journals: deposit = a Zenodo DOI for each level-2 report (sandbox by "
                                         "default); upload = send review dossiers to the journals; intake = the "
                                         "papers authors submitted, read and turned into dossiers, then figures; figures = the "
-                                        "first figure of each report's CC BY or CC0 paper")
-    jo.add_argument("action", choices=["deposit", "upload", "intake", "figures"])
+                                        "first figure of each report's CC BY or CC0 paper; pick = the papers "
+                                        "a reviewer can judge without waiting for the authors, one dossier each")
+    jo.add_argument("action", choices=["deposit", "upload", "intake", "figures", "pick"])
     jo.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"))
     jo.add_argument("files", nargs="*", help="upload: the dossier files (`oscr findings dossier --out`)")
     jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
     jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
     jo.add_argument("--community", default=cfg.get("OSCR_JOURNALS_COMMUNITY", ""))
     jo.add_argument("--dry-run", action="store_true", help="show what would be deposited, send nothing")
+    jo.add_argument("--reviewers-first", action="store_true",
+                    help="upload: the dossiers open for review at once; the authors may answer until the decision")
+    jo.add_argument("--training", action="store_true", help="upload: training dossiers, never published")
+    jo.add_argument("--out", default="data/review/picked", help="pick: the folder of the dossiers and of picked.csv")
+    jo.add_argument("--size", type=int, default=100, help="pick: how many papers")
+    jo.add_argument("--since", default="2021-01-01", help="pick: published since this date")
+    jo.add_argument("--editors", default=cfg.get("OSCR_JOURNALS_EDITORS", ""),
+                    help="pick: the editors' ORCID iDs, separated by commas: their own papers are left out")
+    jo.add_argument("--skip", nargs="*", default=[], metavar="DOI", help="pick: papers the journals already hold")
+    jo.add_argument("--offline", action="store_true", help="pick: do not ask whether each repository still answers")
 
     en = sp.add_parser("enrich", help="Phase 1: the enriched records (bibliography, people, subjects, "
                                       "categories, datasets, repository tools) of the papers already read")
@@ -619,6 +630,10 @@ def main(argv: list[str] | None = None) -> int:
         # Before open_db: the harvester's database is only read, never opened for writing.
         from . import findings
         return findings.main(a)
+    if a.command == "journals" and a.action == "pick":
+        # Read-only on the harvester's database too.
+        from . import journalspick
+        return journalspick.main(a)
     if a.command == "dashboard":
         from . import dashboard
         db.open_db(a.db).close()  # creates or updates the schema, then read-only
@@ -815,7 +830,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import journalsdoi
             if not a.files:
                 raise SystemExit("journals upload needs one or more dossier files")
-            print(json.dumps(journalsdoi.upload(a.url, a.files)))
+            print(json.dumps(journalsdoi.upload(a.url, a.files, reviewers_first=a.reviewers_first, training=a.training)))
         elif a.command == "journals":
             from . import journalsdoi, zenodo
             inv = zenodo.Invenio(a.instance, api_token=zenodo.token(a.instance))

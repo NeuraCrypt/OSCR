@@ -142,6 +142,13 @@ main > .u-container { padding-top: 32px; padding-bottom: 56px; }
 .app-form textarea, .app-form input.eds-c-form__input, .app-dossier textarea, .app-dossier select, .app-application textarea,
 .app-application select, .author-reply textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .app-question { margin-top: 20px; }
+// Elements' primary button in the journals' blue: the one action of a page is easy to find.
+.eds-c-button--primary, .eds-c-button--primary:visited { background-color: #073f8c; border-color: #073f8c; color: #fff; }
+.eds-c-button--primary:hover { background-color: #052c62; border-color: #052c62; color: #fff; }
+.app-form fieldset.eds-c-form__field { border: 0; padding: 0; margin: 24px 0; }
+.app-form fieldset.eds-c-form__field .eds-c-hint { margin-bottom: 12px; }
+.app-form .review-buttons { margin-bottom: 32px; }
+#give-back summary { cursor: pointer; }
 .app-count.is-short { color: #b3261e; }
 .app-exercise { border: 1px solid #dbdfe6; border-left: 4px solid #3d6fb4; padding: 12px 16px; margin-top: 24px; }
 .app-excerpt { padding-left: 2.4em; }

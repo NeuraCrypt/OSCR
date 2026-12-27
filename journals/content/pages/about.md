@@ -14,12 +14,14 @@ Each review asks four questions about one paper and its code. Does the code do w
 ## How a review is made
 
 1. The machine reads the paper and the code as text. It compares every value the paper states with the value the code sets, and it shows its evidence for each one: the paper's sentence and the place in the code.
-2. The authors see these findings first. They have 14 days to answer each one.
+2. The authors can answer each finding. When they submitted the paper, they see the findings first and have 14 days before any reviewer reads them. When the editors chose a published paper from the registry, the review starts at once and the authors can answer until it closes.
 3. At least two reviewers, each alone, judge what only a researcher can judge. Each answer needs a written reason. Each reviewer signs an assessment of 100 to 250 words.
 4. An editor reads the reviews side by side, writes a summary and signs the report.
 5. The report is published here, with a certificate, a badge for the code's repository and, for a peer-reviewed report, a DOI from Zenodo.
 
 {{drawing:steps}}
+
+The drawing shows the path of a paper that its authors submitted.
 
 The full method, with the questions and the score, is in [the review standard](/standard.html).
 

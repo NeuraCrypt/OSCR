@@ -3,11 +3,11 @@ path: /terms/
 title: Terms of use
 lede: The rules for using OSCR Journals, as a reader, an author or a reviewer.
 crumbs: Terms of use|/terms/
-draft: yes
+draft: no
 ---
 ## Who runs the site
 
-OSCR Journals is run by the Open Scientific Code Registry. The legal name and address of the operator are added to this page before the public launch.
+OSCR Journals is run by the operator of the [Open Scientific Code Registry](https://openscicode.org/). Its name and address are on [the registry's terms of use](https://openscicode.org/policies/terms/).
 
 ## Reading
 
@@ -25,7 +25,7 @@ When you submit a paper, you confirm that you are one of its authors, that the p
 
 ## Reviewers
 
-When you apply, you agree to the [honour code](/standard.html#honour) and to publish your reviews with your name and ORCID iD under CC BY 4.0. You keep what you read in a dossier to the review until the report is published.
+When you apply, you agree to the [honour code](/standard.html#honour) and to publish your reviews with your name and ORCID iD under CC BY 4.0. You keep what you read in a dossier to the review until the report is published. Reviewers are volunteers: the work is not paid, and you can stop at any time.
 
 ## What is not allowed
 

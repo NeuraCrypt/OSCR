@@ -29,13 +29,15 @@
     const res = await J.api('/api/editor/dossiers');
     const body = $('editor-dossiers');
     body.replaceChildren();
-    for (const d of (res.ok && res.data.dossiers) || []) {
+    // What waits for the editor first: two finished reviews (to close), then a closed review (to publish).
+    const waits = (d) => (d.route !== 'training' && d.status === 'review' && d.finished >= 2 ? 2 : d.status === 'decided' ? 1 : 0);
+    for (const d of ((res.ok && res.data.dossiers) || []).sort((a, b) => waits(b) - waits(a))) {
       const tr = J.el('tr');
       const t = J.el('td');
       t.append(J.link('#dossier-' + d.id, d.title || d.doi));
       t.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); open(d.id); });
-      tr.append(J.el('td', '', String(d.id)), t, J.el('td', '', STATUS[d.status] || d.status),
-        J.el('td', '', d.reviewers + ' assigned, ' + d.finished + ' finished'), J.el('td', '', String(d.author_replies)),
+      tr.append(J.el('td', '', String(d.id)), t, J.el('td', '', d.route === 'training' ? 'Training paper' : (STATUS[d.status] || d.status) + (d.route === 'registry' ? ' (from the registry)' : '') + (waits(d) === 2 ? ': close the review' : waits(d) ? ': publish the report' : '')),
+        J.el('td', '', d.route === 'training' ? d.training + ' trainees' : d.reviewers + ' assigned, ' + d.finished + ' finished'), J.el('td', '', String(d.author_replies)),
         J.el('td', '', d.report || ''));
       body.append(tr);
     }
@@ -70,7 +72,7 @@
     const v = res.data, d = v.dossier, say = J.el('p', 'app-say');
     say.hidden = true;
     root.append(J.el('h2', 'section-title', 'Dossier ' + id + ': ' + (d.paper.title || d.paper.doi)));
-    root.append(J.el('p', 'app-meta', 'DOI ' + d.paper.doi + '. ' + (STATUS[v.status] || v.status) + '. Authors\' answers until ' + J.date(v.authors_due) + '. ' + d.cards.length + ' questions, ' + d.facts.length + ' facts.'));
+    root.append(J.el('p', 'app-meta', 'DOI ' + d.paper.doi + '. ' + (STATUS[v.status] || v.status) + '. ' + (v.route === 'authors' ? 'Authors\' answers until ' + J.date(v.authors_due) : v.route === 'training' ? 'A training paper: never decided, never published' : 'The authors may answer until you close the review') + '. ' + d.cards.length + ' questions, ' + d.facts.length + ' facts.'));
     root.append(say);
     const act = async (path, body, done) => {
       const r = await J.api(path, body);
@@ -79,7 +81,7 @@
       await dossiers();
       await open(id);
     };
-    if (NEXT[v.status]) root.append(button(NEXT[v.status][1], () => act('/api/editor/status', { dossier: id, status: NEXT[v.status][0] })));
+    if (NEXT[v.status] && v.route !== 'training') root.append(button(NEXT[v.status][1], () => act('/api/editor/status', { dossier: id, status: NEXT[v.status][0] })));
 
     // Assign a reviewer by ORCID iD (a reviewer in term, never an author of the paper). A training review
     // (one of the 3 supervised ones a new reviewer does first) may be on any dossier, even a published one.
@@ -92,7 +94,7 @@
       const tl = J.el('label', 'app-check', ' A training review (never counted, never published)');
       tl.prepend(training);
       const open = v.status === 'authors' || v.status === 'review';
-      if (!open) { training.checked = true; training.disabled = true; }
+      if (!open || v.route === 'training') { training.checked = true; training.disabled = true; }
       const box = J.el('div', 'app-inline');
       box.append(field('Assign a reviewer (ORCID iD)', who), tl,
         button('Assign', () => act('/api/editor/assign', { dossier: id, orcid: who.value.trim(), training: training.checked }, (x) => (x.training ? 'Training review assigned' : 'Assigned') + ', due on ' + J.date(x.due_at) + '.'), 'secondary'));
@@ -200,8 +202,10 @@
       s.append(J.el('summary', '', (a.display_name || a.orcid) + ', ORCID ' + a.orcid + ': ' + a.status + ', sent on ' + J.date(a.submitted_at) + (a.sponsor ? ', sponsored by ' + a.sponsor : '') + '.'));
       const dl = J.el('dl', 'app-answers');
       for (const [k, text] of Object.entries(a.answers)) dl.append(J.el('dt', '', k), J.el('dd', '', text));
+      dl.append(J.el('dt', '', 'languages'), J.el('dd', '', a.languages.join(', ') || 'not asked when this application was sent'));
       s.append(dl);
       if (a.status === 'pending') {
+        s.append(J.el('p', 'app-meta', a.mail ? 'This candidate gets one message with your decision.' : 'This candidate left no address: they read your decision on their account page.'));
         const say = J.el('p', 'app-say');
         say.hidden = true;
         const pick = J.el('select', 'eds-c-form__input');

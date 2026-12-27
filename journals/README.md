@@ -173,12 +173,12 @@ CSRF token. Editors are the ORCID iDs of the secret `EDITOR_ORCIDS`.
 | Page | For | What it does |
 |---|---|---|
 | `index.html`, `reports.html`, `report.html?id=`, `team.html` | anyone | the published reports (frozen at publication), their badge, the listed reviewers by cohort |
-| `apply.html` | anyone signed in | the long application (8 answers, each with its minimum of words, 3 commitments, optional sponsor) |
-| `account.html` | anyone signed in | your role, your reviews, your papers that have a dossier |
-| `author.html?id=` | an author of the paper (ORCID iD in `paper.authors_orcid`) | answer each finding during 14 days |
+| `apply.html` | anyone signed in | the long application (8 answers, each with its minimum of words, the languages read, 3 commitments, optional sponsor); its questions are readable without signing in |
+| `account.html` | anyone signed in | your role, your reviews, "Give me a paper to review", your papers that have a dossier |
+| `author.html?id=` | an author of the paper (ORCID iD in `paper.authors_orcid`) | answer each finding: during 14 days for a submitted paper, until the editor closes the review for a registry one |
 | `review.html?id=` | an assigned reviewer | the review page online: each answer recorded once and never changed, timed by the server's clock, the authors' answers shown beside the facts, the signed review sent at the end |
 | `editor.html` | an editor | open a dossier file, move it authors -> review -> decided, assign reviewers (in term, never an author), read every answer side by side with the agreement, publish (level 1 machine-checked, level 2 with two finished reviews and a summary of 30 words or more), decide applications (accepted: a named cohort, 6 months), create cohorts |
-| `privacy.html` | anyone | what the journals keep (a draft until the journals open) |
+| `privacy.html` | anyone | what the journals keep, and who to ask |
 
 **Independence.** A reviewer reads only the dossiers assigned to them and only their own answers; the authors'
 answers reach the reviewers once the editor opens the review. **A published report** holds the paper's own
@@ -212,7 +212,7 @@ own application is on ORCID's sandbox, where real iDs do not exist.
   one; the editor writes each a note (`/api/editor/feedback`), read by the trainee only. A training review
   never counts in a score, an agreement or a report.
 - **The certificate** (`certificate.html?id=`): one page to print or save as PDF, from the frozen report.
-- **The standard** (`standard.html`): how a review is made and scored, version 1, the honour code; its
+- **The standard** (`standard.html`): how a review is made and scored, version 1.1, the honour code; its
   questions come from the dossier format, held equal to `oscr/dossier.py` by a test.
 - **Zenodo DOIs** (`oscr journals deposit`, `oscr/journalsdoi.py`): each level-2 report, resource type
   peer review, relation `Reviews` to the paper, creators the reviewers with their ORCID iDs, the editor a
@@ -244,3 +244,26 @@ own application is on ORCID's sandbox, where real iDs do not exist.
 
 **Not built yet**: reminders (in the site only: no email), levels 3 and 4 (they need running the authors'
 code: D00-11, the owner's decision).
+
+## The recruitment of reviewers (2026-12-27)
+
+The owner's request: volunteers recruited without anyone assigning their work, on papers that can be judged
+without their authors.
+
+- **The papers** (`oscr journals pick`, `oscr/journalspick.py`): from the EEG and MEG papers the findings engine
+  read, those a reviewer can judge alone (CC BY or CC0, their own public code with a README, 2 to 40 scripts,
+  several settings found in both the text and the code, statistics described, no notice, no editor among the
+  authors), ranked and spread over journals, labs and languages. Nothing is sent: `picked.csv` lists them,
+  `rejected.json` counts the others by reason.
+- **Three routes** (`dossiers.route`, `migrations/d1-journals/0007_recruitment.sql`): `authors` (submitted, or
+  opened by an editor: the authors answer first, 14 days), `registry` (`oscr journals upload
+  --reviewers-first`: open for review at once; the authors may answer until the editor closes it), `training`
+  (`--training`: the same few papers for every new reviewer, never decided, never published).
+- **The pool** (`worker/pool.ts`): a reviewer asks for a paper from the account (`POST /api/my/next`), one at a
+  time: training until 3 are finished, then the real paper closest to its two reviews, in a language they
+  ticked, never their own. A review unfinished after its 21 days no longer holds the paper. A paper can be
+  given back (`release`: conflict, skills, time), 3 in 30 days, and never comes back to the same person.
+- **What an editor still does**: accept or decline each candidate, write the notes on training reviews, close a
+  dossier with two reviews, sign the report. `editor.html` lists first what waits.
+- **The form** (`ui/application.json`, shared by the page and the Worker). An address is asked only while the
+  journals can send email (`RESEND_API_KEY`), for one message, the decision, then deleted.

@@ -9,14 +9,16 @@
 //   POST /api/review/<id>/answer  {card, answer, justification}
 //   POST /api/review/<id>/flag    {fact, wrong, why}
 //   POST /api/review/<id>/finish  {assessment, missed, name, honour}
+//   POST /api/review/<id>/release {reason}    I give this paper back (pool.ts)
 
 import { readJson } from "../../website/worker/account/guard.ts";
 import { json, problem } from "../../website/worker/account/http.ts";
 import type { Who } from "./auth.ts";
 import { score, type Dossier } from "./score.ts";
+import { release } from "./pool.ts";
 import { clean, words } from "./text.ts";
 
-export interface DossierRow { id: number; doi: string; body: string; status: string; authors_due: number; created_at: number }
+export interface DossierRow { id: number; doi: string; body: string; status: string; route: "authors" | "registry" | "training"; authors_due: number; created_at: number }
 
 export async function dossierRow(w: Who, id: number): Promise<DossierRow | null> {
   return w.db.prepare("SELECT * FROM dossiers WHERE id = ?").bind(id).first<DossierRow>();
@@ -40,7 +42,7 @@ const closed = (a: Assigned) => !a.training && a.row.status !== "review";
 export async function myReviews(w: Who): Promise<Response> {
   const rows = await w.db
     .prepare(
-      "SELECT d.id, d.doi, d.status, json_extract(d.body, '$.paper.title') AS title, a.assigned_at, a.due_at, a.training, a.feedback_at, " +
+      "SELECT d.id, d.doi, d.status, d.title, a.assigned_at, a.due_at, a.training, a.feedback_at, " +
         "(SELECT COUNT(*) FROM answers x WHERE x.dossier_id = d.id AND x.person_id = a.person_id) AS answered, " +
         "json_array_length(d.body, '$.cards') AS questions, " +
         "(SELECT finished_at FROM reviews r WHERE r.dossier_id = d.id AND r.person_id = a.person_id) AS finished_at " +
@@ -72,7 +74,7 @@ export async function getReview(w: Who, id: number): Promise<Response> {
       feedback_at: a.feedback_at,
       due_at: a.due_at,
       dossier: a.dossier,
-      // The authors answered the facts before the review: their words are part of the evidence.
+      // What the authors answered is part of the evidence (a registry paper's authors may answer during the review).
       author_replies: a.row.status === "authors" ? [] : replies.results,
       answers: answers.results,
       opened: opened.results,
@@ -173,6 +175,8 @@ export async function reviewPost(w: Who, request: Request, id: number, action: s
       return flag(w, id, body, t);
     case "finish":
       return finish(w, id, body, t);
+    case "release":
+      return release(w, id, body, t);
   }
   return problem(404, "not_found", "No such route.", w.cookies);
 }

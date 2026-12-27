@@ -1,0 +1,13 @@
+{
+  "languages": ["Python", "MATLAB", "R"],
+  "questions": [
+    { "id": "position", "label": "Your position and institution", "hint": "For example: third-year PhD student, cognitive neuroscience, University of ...", "min": 4, "max": 60 },
+    { "id": "field", "label": "Your research field and the methods you use", "hint": "The recordings, the analyses, the statistics you know from your own work.", "min": 40, "max": 300 },
+    { "id": "code", "label": "Your experience writing analysis code", "hint": "Toolboxes (MNE, EEGLAB, FieldTrip, SciPy...), the size of the projects, whether others have used your code.", "min": 80, "max": 400 },
+    { "id": "review", "label": "Your experience reading and judging other people's work", "hint": "Papers or code you have reviewed, journal clubs, teaching, supervision. Say so plainly if you have none.", "min": 40, "max": 300 },
+    { "id": "motivation", "label": "Why you want to review the link between papers and their code", "hint": "What you expect to learn and what you can bring.", "min": 120, "max": 500 },
+    { "id": "exercise", "label": "Exercise: what would you check?", "hint": "Read the Methods sentence and the lines of code of the exercise. Write what you would check, in which order, and why.", "min": 150, "max": 600 },
+    { "id": "conflicts", "label": "Conflicts of interest", "hint": "Labs, journals or companies whose papers you should not review. Write \"none\" with a sentence if you have none.", "min": 10, "max": 200 },
+    { "id": "hours", "label": "Hours a month you can give", "hint": "A number between 2 and 40.", "min": 1, "max": 3 }
+  ]
+}

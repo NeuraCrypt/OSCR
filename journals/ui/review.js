@@ -87,11 +87,21 @@
         ? 'The authors are still answering the machine\'s findings. You may read the dossier now; you answer once the editor opens it for review.'
         : 'This dossier is closed: the editor has decided. You can read your answers.';
     }
+    $('give-back').hidden = !!v.review || !server.open;
     if (v.review) {
       $('review-status').hidden = false;
-      $('review-status').textContent = (v.training && v.feedback ? 'The editor\'s note: ' + v.feedback + ' ' : '') + 'Your review was finished on ' + J.date(v.review.finished_at) + '. Thank you. It is kept by the journals and published with the report.';
+      $('review-status').textContent = (v.training && v.feedback ? 'The editor\'s note: ' + v.feedback + ' ' : '') + 'Your review was finished on ' + J.date(v.review.finished_at) + '. Thank you. ' + (v.training ? 'It is a training review: it is never published.' : 'It is kept by the journals and published with the report.');
     }
   }
+
+  // The reviewer gives the paper back: a conflict of interest, a language they do not read, no time.
+  $('give-back-send').addEventListener('click', async () => {
+    const reason = document.querySelector('input[name="give-back"]:checked');
+    const res = await J.api('/api/review/' + server.id + '/release', { reason: reason ? reason.value : '' });
+    if (!res.ok) { J.say($('give-back-say'), J.errorOf(res), false); return; }
+    try { localStorage.removeItem(KEY()); } catch (e) { /* nothing kept */ }
+    location.href = '/account.html';
+  });
 
   function fail(text) { $('load-error').hidden = false; $('load-error-text').textContent = text; }
 

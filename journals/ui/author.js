@@ -1,6 +1,6 @@
 // OSCR Journals: the authors' page. What the machine found in their paper and its code, fact by fact,
-// and their answer to each, before any reviewer reads the dossier. The fixes are theirs to make, in
-// their own repository: OSCR never edits anyone's code.
+// and their answer to each: before any reviewer when they submitted the paper, during the review when the
+// editors chose it from the registry. The fixes are theirs to make, in their own repository: OSCR never edits anyone's code.
 (function () {
   'use strict';
   const J = window.journals, $ = (id) => document.getElementById(id);
@@ -28,9 +28,10 @@
     if (!me || !me.signed_in) { $('author-out').hidden = false; $('author-sign-in').href = J.signInUrl(); return; }
     const res = await J.api('/api/author/' + id);
     if (!res.ok) { J.say($('author-say'), J.errorOf(res), false); return; }
-    const d = res.data, open = d.status === 'authors' && Date.now() / 1000 <= d.authors_due;
+    const d = res.data, registry = d.route === 'registry';
+    const open = registry ? d.status === 'review' : d.status === 'authors' && Date.now() / 1000 <= d.authors_due;
     $('author-title').textContent = d.dossier.paper.title || d.dossier.paper.doi;
-    $('author-when').textContent = open ? 'Your answers are welcome until ' + J.date(d.authors_due) + '. The reviewers read them with the dossier.' : 'The time for the authors\' answers is over. Your answers are part of the dossier.';
+    $('author-when').textContent = open ? 'Your answers are welcome until ' + (registry ? 'the editor closes the review' : J.date(d.authors_due)) + '. The reviewers read them with the dossier.' : 'The time for the authors\' answers is over. Your answers are part of the dossier.';
     const mine = Object.fromEntries(d.replies.map((r) => [r.fact, r.text]));
     const root = $('author-facts');
     for (const f of d.dossier.facts) {

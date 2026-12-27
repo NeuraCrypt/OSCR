@@ -44,13 +44,23 @@
     }
     $('my-reviews-none').hidden = list.children.length > 0;
 
+    // A reviewer in term with nothing to finish asks for the next paper: the server chooses it (worker/pool.ts).
+    const inTerm = me.editor || (me.person.role === 'reviewer' && me.person.term_ends > Date.now() / 1000);
+    const open = ((reviews.ok && reviews.data.reviews) || []).some((r) => !r.finished_at && (r.training || r.status === 'review'));
+    $('my-next').hidden = !inTerm || open;
+    const left = me.training.needed - me.training.done;
+    $('my-next-text').textContent = (left > 0
+      ? 'Your next paper is a training review (' + me.training.done + ' of ' + me.training.needed + ' finished). It is a real paper, and your review of it is never published.'
+      : 'Your next paper is a real review: it is published with your name when the report is signed.')
+      + ' Ask for it when you have time: it is yours for 21 days.';
+
     const mine = await J.api('/api/author/dossiers');
     const papers = $('my-papers');
     papers.replaceChildren();
     for (const d of (mine.ok && mine.data.dossiers) || []) {
       const li = J.el('li');
       li.append(J.link('/author.html?id=' + d.id, d.title || d.doi));
-      li.append(J.el('span', 'app-meta', ' ' + (d.status === 'authors' ? 'Your answers are welcome until ' + J.date(d.authors_due) + '.' : 'Dossier ' + (STATUS[d.status] || d.status) + '.')));
+      li.append(J.el('span', 'app-meta', ' ' + (d.status === 'authors' ? 'Your answers are welcome until ' + J.date(d.authors_due) + '.' : d.route === 'registry' && d.status === 'review' ? 'Under review. Your answers are welcome until the editor closes the review.' : 'Dossier ' + (STATUS[d.status] || d.status) + '.')));
       papers.append(li);
     }
     $('my-papers-section').hidden = papers.children.length === 0;
@@ -74,6 +84,12 @@
     dossier: 'The findings are ready: answer them.',
     closed: 'Closed.',
   };
+
+  $('my-next-ask').addEventListener('click', async () => {
+    const res = await J.api('/api/my/next', {});
+    if (!res.ok) { J.say($('my-next-say'), J.errorOf(res), false); return; }
+    location.href = '/review.html?id=' + res.data.id;
+  });
 
   $('sign-out').addEventListener('click', async () => {
     await J.api('/api/signout', {});

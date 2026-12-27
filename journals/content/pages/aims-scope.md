@@ -33,7 +33,7 @@ The first reviews are on papers that use electroencephalography (EEG) or magneto
 A paper comes to the journal in one of two ways:
 
 1. Its authors submit it, on [the submission page](/submit.html).
-2. The editors open a dossier on a paper that the Open Scientific Code Registry knows, and its authors answer the findings before any reviewer reads them.
+2. The editors choose a published paper that the Open Scientific Code Registry knows, under a licence that lets a report quote it (CC BY or CC0), whose text and code say enough to be judged. The review starts at once, and the authors can answer the findings until it closes.
 
 ## Impact factor and indexing
 

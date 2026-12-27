@@ -152,22 +152,25 @@ def deposit(url: str, inv: zenodo.Invenio, *, community: str = "", dry_run: bool
     return tally
 
 
-def upload(url: str, paths: list[Path | str], *, http: httpx.Client | None = None, token: str | None = None,
+def upload(url: str, paths: list[Path | str], *, reviewers_first: bool = False, training: bool = False,
+           http: httpx.Client | None = None, token: str | None = None,
            report: Callable[[str], None] = print) -> dict[str, int]:
     """Sends review dossiers (`oscr findings dossier` files, never their key file) to the journals' Worker
     with the Mac's token (POST /api/mac/dossier). The Worker checks each one like the editor's upload and
-    keeps one open dossier a paper. Returns how many were kept, refused and already open."""
+    keeps one open dossier a paper. ``reviewers_first``: the dossier opens for review at once (the registry's papers,
+    `oscr journals pick`); ``training``: a training dossier, never published. Returns how many were kept, refused and already open."""
     token = mac_token() if token is None else token
     if not token:
         raise SystemExit(f"no Mac token: the keychain item {KEYCHAIN} is missing (tools/setup_journals.sh makes it)")
     http = http or httpx.Client(base_url=url.rstrip("/"), headers={"User-Agent": USER_AGENT}, timeout=60)
     counts = {"kept": 0, "open": 0, "refused": 0}
+    mode = {"route": "training" if training else "registry"} if training or reviewers_first else {}
     for path in paths:
         path = Path(path)
         if path.name.endswith(".key.json"):
             report(f"{path}: the key file stays on the Mac")
             continue
-        r = http.post("/api/mac/dossier", json={"dossier": json.loads(path.read_text())},
+        r = http.post("/api/mac/dossier", json={"dossier": json.loads(path.read_text())} | mode,
                       headers={"Authorization": f"Bearer {token}"})
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code == 200:
