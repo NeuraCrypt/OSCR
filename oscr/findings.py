@@ -44,6 +44,7 @@ from __future__ import annotations
 import bisect
 import csv
 import json
+import os
 import random
 import re
 import sqlite3
@@ -1110,14 +1111,19 @@ def code_files(con: sqlite3.Connection, article_id: str) -> list[dict]:
 
 
 def cached_fulltext(cache: Path | str, article: sqlite3.Row) -> str | None:
-    """The paper's JATS from the harvester's cache (kept forever), never from the network."""
+    """The paper's JATS from the harvester's cache, never from the network. The recent answers are on the
+    internal disk (`cache`); the old ones, on the external one, are looked for in `OSCR_COLD_CACHE` (the
+    environment) only when the text is not here."""
     from .net import Cache
     from .sources import europepmc
     fid = article["fulltext_id"] or article["pmcid"]
     if not fid:
         return None
-    r = Cache(Path(cache)).read(f"{europepmc.BASE}/{fid}/fullTextXML", None)
-    return r.text if r is not None and r.status == 200 and r.text.lstrip().startswith("<") else None
+    for folder in filter(None, (str(cache), os.environ.get("OSCR_COLD_CACHE", ""))):
+        r = Cache(Path(folder)).read(f"{europepmc.BASE}/{fid}/fullTextXML", None)
+        if r is not None and r.status == 200 and r.text.lstrip().startswith("<"):
+            return r.text
+    return None
 
 
 def candidates(con: sqlite3.Connection, modalities: list[str], dois: list[str], limit: int,

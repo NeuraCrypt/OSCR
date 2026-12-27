@@ -381,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
                                         "a reviewer can judge without waiting for the authors, one dossier each")
     jo.add_argument("action", choices=["deposit", "upload", "intake", "figures", "pick"])
     jo.add_argument("--findings-db", default=cfg.get("OSCR_REVIEW_DB", "data/review/findings.db"))
+    jo.add_argument("--external", default=cfg.get("OSCR_JOURNALS_EXTERNAL", ""),
+                    help="intake: the external disk's folder, given a copy of the findings' folder once a night, "
+                         "while the publication runs (empty: no copy)")
+    jo.add_argument("--nightly-lock", default="data/state/nightly.lock",
+                    help="intake: the lock the nightly publication holds while it runs")
     jo.add_argument("files", nargs="*", help="upload: the dossier files (`oscr findings dossier --out`)")
     jo.add_argument("--url", default=cfg.get("OSCR_JOURNALS_URL", "https://journals.openscicode.org"))
     jo.add_argument("--instance", choices=["sandbox", "zenodo"], default=cfg.get("OSCR_ZENODO_INSTANCE", "sandbox"))
@@ -811,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
             _zenodo(con, a)
         elif a.command == "journals" and a.action == "intake":
             from . import journalsintake
-            print(json.dumps(journalsintake.intake(a.url, a.findings_db)))
+            print(json.dumps(journalsintake.intake(a.url, a.findings_db, work=Path(a.findings_db).parent / "submissions")))
             # Then the figures of the reports published since (hourly too); OSCR_JOURNALS_FIGURES=0 stops it.
             if cfg.get("OSCR_JOURNALS_FIGURES", "1") != "0":
                 import subprocess
@@ -823,6 +828,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(journalsfigure.figures(a.url)))
                 except (httpx.HTTPError, OSError, ValueError, subprocess.SubprocessError) as e:
                     print(f"journals figures: {e}")
+            # Once a night, with the publication's own work on it: the copy to the external disk.
+            if a.external:
+                from . import journalstransfer
+                journalstransfer.night(Path(a.findings_db).parent, a.external, a.nightly_lock)
         elif a.command == "journals" and a.action == "figures":
             from . import journalsfigure
             print(json.dumps(journalsfigure.figures(a.url)))

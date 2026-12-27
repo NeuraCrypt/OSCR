@@ -493,3 +493,16 @@ def test_a_code_value_the_paragraph_writes_is_no_gap_and_fieldtrips_tail_alpha_i
 def test_fmri_sentences_and_bundled_toolboxes():
     assert paper("Noise from grey and white matter was regressed out, then 0.009-0.08 Hz bandpass filtering.") == {}
     assert findings.NOT_THE_STUDY.search("scripts/supporting_files_toolboxes/LL/onetrialintotrials.m")
+
+
+def test_an_old_text_is_read_from_the_external_disk_only_when_it_is_not_here(harvest, tmp_path, monkeypatch):
+    path, cache = harvest
+    here = tmp_path / "ssd-cache"
+    monkeypatch.delenv("OSCR_COLD_CACHE", raising=False)
+    out = findings.open_out(tmp_path / "f.db")
+    assert findings.run(findings.open_source(path), out, here, modalities=[]) == {"no_fulltext_in_cache": 1}
+    monkeypatch.setenv("OSCR_COLD_CACHE", str(cache))
+    assert findings.run(findings.open_source(path), out, here, modalities=[], redo=True)["reviewed"] == 1
+    monkeypatch.setenv("OSCR_COLD_CACHE", str(tmp_path / "unplugged"))
+    assert findings.run(findings.open_source(path), out, cache, modalities=[], redo=True)["reviewed"] == 1
+    assert not (tmp_path / "unplugged").exists()

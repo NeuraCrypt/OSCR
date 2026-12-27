@@ -235,6 +235,11 @@ own application is on ORCID's sandbox, where real iDs do not exist.
   harvester's way (nothing runs), and sends the dossier with the submitter as the author; the Worker then
   deletes the file. A submission the machine cannot read is closed with a sentence the author can act on.
   At most 3 open submissions a person, 5 a day.
+- **On the Mac, the external disk rests** (the owner's rule of 2026-12-27; `oscr/journalstransfer.py`): the
+  two tasks work in one folder of the internal disk, the main checkout's `data/review` (`findings.db`,
+  `sample.csv`, `submissions/`). Once a night, while the nightly publication holds its lock, `oscr journals
+  intake` copies what changed there to `OSCR-heavy/review`; two days without a publication, it copies
+  anyway. The dossiers of `oscr journals pick` stay on the external disk: they are only read by hand.
 - **Emails to the authors who submit**, and to them only (`journals/worker/mail.ts`): received, findings
   ready, report published (or closed, with the reason). Through Resend's API (free plan: 3,000 a month, 100 a
   day): the secret `RESEND_API_KEY` and the var `MAIL_FROM`. Cloudflare's own Email Service sends only to
