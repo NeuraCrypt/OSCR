@@ -7,7 +7,7 @@ draft: no
 ---
 ## Before you start
 
-When you have time, ask for a paper in [your account](/account.html). The journal chooses it: the code is mainly in a language you read, and it is never a paper you wrote. You have 21 days to finish it, and you review one paper at a time. An editor can also give you a dossier.
+When you have time, ask for a paper in [your account](/account.html). The journal chooses it: the code is in languages you read, and it is never a paper you wrote. You have 21 days to finish it, and you review one paper at a time. An editor can also give you a dossier.
 
 Before you start, check that you have no conflict of interest with the paper, as described in [Independence and conflicts of interest](/policies/independence/). If you have one, or if you do not know the methods well enough, give the paper back at the top of the review page. It goes to someone else. You can give back 3 papers in 30 days.
 

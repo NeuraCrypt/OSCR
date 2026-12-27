@@ -97,7 +97,8 @@ export async function applyPost(w: Who, env: JournalsEnv, request: Request, t: n
   const hours = Number(answers.hours);
   if (!Number.isInteger(hours) || hours < 2 || hours > 40) return problem(400, "hours", "Give the hours a month as a number between 2 and 40.", w.cookies);
   const languages = LANGUAGES.filter((l) => Array.isArray(body?.languages) && body.languages.includes(l));
-  if (!languages.length) return problem(400, "languages", "Tick at least one programming language you read.", w.cookies);
+  // R alone reads none of the papers: their EEG and MEG settings are set in Python or MATLAB, R does the statistics.
+  if (!languages.some((l) => form.languages_one_of.includes(l))) return problem(400, "languages", `Tick ${form.languages_one_of.join(" or ")}, or both: the journals' papers set their analysis in at least one of them.`, w.cookies);
   // The one address, for the one message (mail.ts), so it is not masked like every other text (clean()).
   // Absent (not empty): the address given before is kept.
   const email = typeof body?.email === "string" ? body.email.trim().slice(0, 254) : "";

@@ -6,7 +6,7 @@
 //                                          then a real one
 //   POST /api/review/<id>/release {reason} I give this paper back: conflict | skills | time
 //
-// The choice: one unfinished review at a time; a paper whose code is in a language the reviewer said they
+// The choice: one unfinished review at a time; a paper whose code is in languages the reviewer said they
 // read; never their own paper, never one they had or gave back. Training: the same few papers for everyone,
 // in the same order, so that the editor compares the trainees. Real: the paper closest to its two reviews.
 import { json, problem } from "../../website/worker/account/http.ts";
@@ -49,9 +49,10 @@ export async function nextReview(w: Who, t: number): Promise<Response> {
         .all<{ id: number; language: string }>();
   const app = await w.db.prepare("SELECT languages FROM applications WHERE person_id = ?").bind(w.person.id).first<{ languages: string }>();
   const reads = app ? (JSON.parse(app.languages) as string[]) : [];
-  // Someone who gave no language (an application of before the question, an editor) gets any paper.
-  const fit = found.results.find((d) => !reads.length || !d.language || reads.includes(d.language));
-  if (!fit) return problem(409, "none", "No paper in a language you read is waiting today. Please come back in a few days.", w.cookies);
+  // A paper can need two languages ("Python R": the analysis in one, the statistics in the other): every one
+  // is read. Someone who gave no language (an application of before the question, an editor) gets any paper.
+  const fit = found.results.find((d) => !reads.length || !d.language || d.language.split(" ").every((l) => reads.includes(l)));
+  if (!fit) return problem(409, "none", "No paper in the languages you read is waiting today. Please come back in a few days.", w.cookies);
   await w.db
     .prepare("INSERT OR IGNORE INTO assignments (dossier_id, person_id, assigned_at, due_at, training) VALUES (?, ?, ?, ?, ?)")
     .bind(fit.id, w.person.id, t, t + REVIEW_DAYS * DAY, training ? 1 : 0)

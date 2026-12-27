@@ -133,6 +133,7 @@ test("a paper is not held by someone who left; a paper given back never comes ba
 test("the form: a language at least; the editor's note stays with the editors; a waiting application can be taken back", async () => {
   assert.equal((await r1.post("/api/apply", application({ languages: [] }))).status, 400);
   assert.equal((await r1.post("/api/apply", application({ languages: ["COBOL"] }))).status, 400);
+  assert.equal((await r1.post("/api/apply", application({ languages: ["R"] }))).status, 400);  // R alone reads no paper
   assert.equal((await r1.post("/api/apply", application({ languages: ["R", "Python", "COBOL"] }))).status, 200);
   const mine = await r1.get("/api/apply");
   assert.deepEqual(mine.application.languages, ["Python", "R"]);
@@ -169,4 +170,14 @@ test("an address, only while the journals can send, for one message: the decisio
   assert.match(w.mail[0].subject, /accepted/);
   assert.deepEqual(w.mail[0].to, [address]);
   assert.ok(!everyText(w.db).includes(address));
+});
+
+test("a paper that needs two languages goes to someone who reads both", async () => {
+  for (let i = 0; i < 3; i++) await send(`10.1234/training.${i}`, "training");
+  await send("10.1234/both", "registry", "Python R");
+  await admit(r1);
+  await admit(r2, ["Python", "R"]);
+  for (const b of [r1, r2]) for (let i = 0; i < 3; i++) await finish(b, (await ask(b)).id);
+  assert.equal((await ask(r1)).error.code, "none");
+  assert.equal((await ask(r2)).id, 4);
 });

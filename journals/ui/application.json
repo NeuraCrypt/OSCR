@@ -1,5 +1,6 @@
 {
   "languages": ["Python", "MATLAB", "R"],
+  "languages_one_of": ["Python", "MATLAB"],
   "questions": [
     { "id": "position", "label": "Your position and institution", "hint": "For example: third-year PhD student, cognitive neuroscience, University of ...", "min": 4, "max": 60 },
     { "id": "field", "label": "Your research field and the methods you use", "hint": "The recordings, the analyses, the statistics you know from your own work.", "min": 40, "max": 300 },

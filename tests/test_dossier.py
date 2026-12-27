@@ -126,6 +126,18 @@ def test_the_dossier_names_the_authors_orcid_ids(harvest, tmp_path):  # noqa: F8
     assert d["paper"]["authors_orcid"] == ["0000-0002-1825-0097"]
 
 
+def test_a_value_the_paper_states_is_never_called_undocumented(reviewed):
+    src, out, cache = reviewed
+    row = dict(out.execute("SELECT * FROM finding WHERE verdict = 'match' AND kind = 'lowpass'").fetchone())
+    del row["id"]
+    row |= {"verdict": "undocumented", "paper_value": "", "paper_phrase": ""}
+    out.execute(f"INSERT INTO finding ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    row |= {"code_value": "99"}
+    out.execute(f"INSERT INTO finding ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    d, _ = dossier.build(out, src, cache, "10.1/eeg")
+    assert [f["code"]["sets"] for f in d["facts"] if f["status"] == "undocumented"] == ["99 Hz"]
+
+
 def test_a_second_value_of_a_matched_setting_is_not_shown_as_a_difference(reviewed):
     """The paper gives the amplifier's low-pass, then the analysis's: the code of the second is not compared to the first."""
     src, out, cache = reviewed

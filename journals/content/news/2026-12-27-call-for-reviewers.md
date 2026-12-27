@@ -2,7 +2,7 @@
 slug: call-for-reviewers
 title: The journal is looking for its first reviewers
 date: 2026-12-27
-lede: PhD students, postdocs and engineers who write analysis code in Python, MATLAB or R can apply today. The first papers are ready, and each reviewer gets theirs from their account.
+lede: PhD students, postdocs and engineers who write analysis code in Python or MATLAB can apply today. The first papers are ready, and each reviewer gets theirs from their account.
 ---
 OSCR Journals reviews the link between a published paper and its code: does the code that was shared do what the paper says? A machine compares the settings written in the paper with those in the code. People then judge what a machine cannot: whether a difference matters, whether a step is missing, whether the method fits the question, and whether someone else could run the analysis again.
 
@@ -11,7 +11,7 @@ The first papers are EEG and MEG studies with an open licence and public code. T
 What a reviewer does:
 
 - three training reviews first, on papers that are never published as reports, each with a note from an editor;
-- then real reviews, one paper at a time, in a programming language they said they read;
+- then real reviews, one paper at a time, in programming languages they said they read;
 - each review is written in their own words and published with their name and their ORCID iD.
 
 What a reviewer gets: each published review carries their name and ORCID iD, and it can be cited. With their consent, they are listed on [the reviewers' page](/team.html), with their cohort, and stay listed afterwards as an alumnus. Reviewers are volunteers: the work is not paid.

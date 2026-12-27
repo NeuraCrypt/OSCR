@@ -112,11 +112,12 @@ def _article(source: sqlite3.Connection, article_id: str, since: str, editors: f
     tools = [r["tool_id"] for r in source.execute(
         f"SELECT tool_id, SUM(evidence) AS n FROM repo_tool WHERE repo IN ({marks}) GROUP BY tool_id ORDER BY n DESC, "
         "tool_id LIMIT 8", names)]
+    language_of = {(f["repo"], f["path"]): f["language"] for f in files}
     lab = "/".join(names[0].split("/")[:2]) if "/" in names[0] else names[0]
     return "", {"doi": a["doi"], "title": a["title"], "journal": a["journal"], "published": a["published"],
                 "licence": a["license"], "repo": " ".join(names), "repo_licence": " ".join(r["license"] for r in repos),
                 "language": language, "languages": [k for k, _ in by_language.most_common() if k in READABLE],
-                "tools": tools, "scripts": len(scripts), "lines": lines, "authors_with_orcid": len(orcids),
+                "tools": tools, "_language_of": language_of, "scripts": len(scripts), "lines": lines, "authors_with_orcid": len(orcids),
                 "reusable": all(catalog.copyable(source, r) for r in repos), "lab": lab, "last_author": (authors[-1]["family"] if authors else "").lower(),
                 "environment": bool(source.execute(
                     f"SELECT 1 FROM repo_feature WHERE repo IN ({marks}) AND env_files NOT IN ('', '[]')", names).fetchone())}
@@ -138,6 +139,14 @@ def _judge(d: dict) -> tuple[str, dict]:
     return "", {"matches": by["match"], "settings": len(matched), "differences": by["gap"] + by["not_found"],
                 "missing": unmatched, "second_values": by["missing"] - unmatched, "undocumented": by["undocumented"],
                 "questions": len(d["cards"])}
+
+
+def _needed(d: dict, main: str, language_of: dict[tuple[str, str], str]) -> str:
+    """The languages a reviewer must read: the code's main one, and the one its settings are written in (the
+    recordings are often processed in Python or MATLAB, and the statistics done in R)."""
+    places = Counter(language_of.get((f["code"]["repo"], f["code"]["path"])) for f in d["facts"] if f["code"]["path"])
+    settings = next((k for k, _ in places.most_common() if k in READABLE), main)
+    return " ".join(k for k in READABLE if k in (main, settings))
 
 
 def score(p: dict) -> float:
@@ -205,7 +214,8 @@ def pick(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str,
             turned[why] += 1
             continue
         p |= counts
-        # What a reviewer must be able to read: the journals give a paper to someone who knows its language.
+        p["language"] = _needed(d, p["language"], p.pop("_language_of"))
+        # What a reviewer must be able to read: the journals give a paper to someone who knows its languages.
         d["profile"] = {"language": p["language"], "languages": p["languages"], "tools": p["tools"],
                         "scripts": p["scripts"], "lines": p["lines"]}
         p["bytes"] = len(json.dumps(d, ensure_ascii=False).encode())

@@ -260,8 +260,8 @@ without their authors.
   --reviewers-first`: open for review at once; the authors may answer until the editor closes it), `training`
   (`--training`: the same few papers for every new reviewer, never decided, never published).
 - **The pool** (`worker/pool.ts`): a reviewer asks for a paper from the account (`POST /api/my/next`), one at a
-  time: training until 3 are finished, then the real paper closest to its two reviews, in a language they
-  ticked, never their own. A review unfinished after its 21 days no longer holds the paper. A paper can be
+  time: training until 3 are finished, then the real paper closest to its two reviews, in languages they
+  ticked (every one the paper needs), never their own. A review unfinished after its 21 days no longer holds the paper. A paper can be
   given back (`release`: conflict, skills, time), 3 in 30 days, and never comes back to the same person.
 - **What an editor still does**: accept or decline each candidate, write the notes on training reviews, close a
   dossier with two reviews, sign the report. `editor.html` lists first what waits.

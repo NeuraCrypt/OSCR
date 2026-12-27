@@ -232,7 +232,7 @@ write('apply.html', page('Apply to review (' + NAME + ')', hero('Apply to review
 <p>What happens: the editors read your application, and the answer appears on <a href="/account.html">your account page</a>. If they accept it, you join a named cohort for 6 months. You then ask for a paper when you have time, one at a time: first 3 training reviews, then real ones. Each paper is yours for 21 days. After 6 months you become an alumnus or alumna.</p>
 <p>Reviewers are volunteers: the work is not paid. What the journals keep about you is on <a href="/privacy.html">the privacy page</a>, and the rules are in <a href="/terms/">the terms of use</a>. Your draft is kept in this browser until you send it.</p>
 <div id="apply-questions"></div>
-<fieldset class="eds-c-form__field"><legend class="eds-c-label">Programming languages you can read</legend><p class="eds-c-hint">Tick at least one. You only get papers whose code is mainly in a language you ticked.</p>`
+<fieldset class="eds-c-form__field"><legend class="eds-c-label">Programming languages you can read</legend><p class="eds-c-hint">Tick Python, MATLAB or both. R is a plus: some papers do their statistics in R. You only get papers whose main languages you ticked.</p>`
  + form.languages.map((l) => R('eds-c-checkbox', { inputId: 'language-' + l, name: 'languages', value: l, label: { text: l, cssClass: 'eds-c-checkbox__label', emptySuffix: true } })).join('')
  + `</fieldset>
 <div class="eds-c-form__field"><label class="eds-c-label" for="sponsor">A sponsor's ORCID iD (optional)</label><p class="eds-c-hint">A reviewer or a researcher who knows your work. You can apply without one.</p><input id="sponsor" class="eds-c-form__input app-orcid" placeholder="0000-0000-0000-0000"></div>

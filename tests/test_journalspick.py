@@ -181,3 +181,13 @@ def test_open_licence_is_cc_by_or_cc0_only(licence, ok):
 def test_the_languages_are_the_forms():
     form = json.loads((Path(__file__).resolve().parent.parent / "journals/ui/application.json").read_text())
     assert tuple(form["languages"]) == journalspick.READABLE
+
+
+def test_a_paper_processed_in_python_and_tested_in_r_needs_both(stock, tmp_path):
+    con, _, cache = stock
+    paper(con, cache, 2)
+    repo = con.execute("SELECT repo FROM link WHERE article_id = 'PMC2'").fetchone()[0]
+    con.execute("INSERT INTO file (repo, path, language, kind, lines, text) VALUES (?, 'stats.R', 'R', 'script', 900, 'library(lme4)')", (repo,))
+    _, rows = picked(stock, tmp_path)
+    assert rows[0]["language"] == "Python R" and rows[0]["languages"] == "R Python"
+    assert json.loads((tmp_path / "picked" / rows[0]["file"]).read_text())["profile"]["language"] == "Python R"
