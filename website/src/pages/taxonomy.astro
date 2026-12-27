@@ -49,8 +49,9 @@ const toc = [
   toc={toc}
 >
   <p class="lead" slot="lead">
-    {SITE_NAME} covers neuroscience, and classifies each paper it reads along four facets: the kind of data it collects
-    or analyses, the species studied, the condition studied, and its angle. The definitions below are the ones its
+    {SITE_NAME} covers neuroscience, and AI and computer science papers on arXiv. It classifies each neuroscience paper
+    along four facets: the kind of data it collects or analyses, the species studied, the condition studied, and its
+    angle. An AI or computer science paper is classified by its arXiv categories. The definitions below are the ones its
     classifier and its annotators use; the counts are those of the catalogue this site was built from.
   </p>
 
@@ -67,6 +68,15 @@ const toc = [
     the connectome, diffusion MRI, neurons, neural, cortex, cortical, hippocampus, brain). The query is broad on purpose,
     so it also returns papers from other fields (for example on a "neural network" or "cortical bone"). The
     classification then decides which papers are in scope.
+  </p>
+  <p id="ai">
+    Since 27 December 2026 the registry also covers AI and computer science. A second harvester reads arXiv's papers in six
+    categories (machine learning, cs.LG; artificial intelligence, cs.AI; computation and language, cs.CL; computer
+    vision, cs.CV; neural and evolutionary computing, cs.NE; machine learning in statistics, stat.ML), and a paper is
+    in scope when one of its categories is among them. Those papers are not classified by the neuroscience facets: their categories are arXiv's
+    own, listed under <a href="/browse/#arxiv_area">arXiv category</a>. The registry keeps no copy of their code: a
+    reader's browser shows each file from where its authors published it, at the commit the registry verified, and
+    checks it against the fingerprint the registry recorded.
   </p>
   <p>
     A paper judged out of scope stays on the operator's computer. It has no page, it is in no list, search, lookup or

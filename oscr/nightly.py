@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sqlite3
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -238,6 +239,15 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
             with cycles.step(cid, "export"), limited("export", until):
                 if (adopted := lots.adopt(publish.WEBSITE / "public" / "scripts")):
                     say(f"script lots: the {adopted} lots online are kept as they are, in {lots.lots}")
+                # The AI and computer science papers (phase 8, oscr/aiimport.py): copied from the AI
+                # harvester's database first. A failure costs them tonight's copy, never the export.
+                if cfg.get("OSCR_AI_IMPORT", "1") != "0":
+                    from . import aiimport
+                    try:
+                        aiimport.import_papers(con, aiimport.database(cfg), report=say)
+                    except sqlite3.Error as e:
+                        con.rollback()
+                        say(f"AI papers: not copied tonight ({e})")
                 heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
                 every = _heavy_every(cfg)
                 say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")

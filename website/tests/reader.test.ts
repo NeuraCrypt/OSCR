@@ -338,6 +338,32 @@ describe("the reader's files and pairs", () => {
     assert.equal(before.files[0].why, "withheld");
   });
 
+  it("shows an AI paper's file from its source by design, checked against its digest", () => {
+    const DIGEST = "cd".repeat(32);
+    const source = { via: "github", url: "https://raw.githubusercontent.com/lab/ai/" + "e".repeat(40) + "/{path}", at: "e".repeat(40) };
+    const ai: RepoIn[] = [{
+      repo: "github.com/lab/ai", url: "https://github.com/lab/ai", name: "lab/ai", license: "MIT", state: "alive", lot: "11",
+      entry: {
+        commit: "e".repeat(40), license: "MIT", published: true, source, redistributable: "yes",
+        files: [
+          file("train.py", null, { sha256: DIGEST, size: 99, from_source: true }),
+          file("weights.bin", null, { note: "binary file" }),
+          file("odd.py", null, { from_source: true }),
+        ],
+      },
+    }];
+    const { repos: rs, files } = readerFiles(ai);
+    assert.deepEqual(files.map((f) => [f.path, f.why, f.sha256 !== "", f.bytes]), [
+      ["train.py", "source", true, 99],
+      ["weights.bin", "binary", false, null],
+      ["odd.py", "missing", false, null],
+    ]);
+    assert.deepEqual(files.map((f) => fromSource(rs, f)), [true, false, false]);
+    assert.ok(files.every((f) => !f.text));
+    assert.match(whyNotShown(files[0], rs[0]), /keeps no copy of the code of the AI and computer science papers.*from where its authors published it/);
+    assert.equal(initialFile(files, rs), 0);
+  });
+
   it("carries the facts of a file held back for its license, and where the browser fetches it", () => {
     const DIGEST = "ab".repeat(32);
     const source = { via: "github", url: "https://raw.githubusercontent.com/lab/h/" + "c".repeat(40) + "/{path}", at: "c".repeat(40) };

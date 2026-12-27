@@ -616,6 +616,10 @@ def script_lots(con: sqlite3.Connection, public: bool, facts: Any = None) -> dic
     repos = {r["repo"]: r for r in con.execute("SELECT * FROM repository")}
     # The copies withheld at a removal request leave the public outputs.
     held = withheld(con) if public else Withheld()
+    # The AI papers' repositories (oscr/aiimport.py): their files' facts without their text, by design;
+    # the site shows them from their source, checked against their digest.
+    from . import aiimport
+    by_source = aiimport.ai_repos(con) if public else set()
     for repo in [r["repo"] for r in con.execute(f"SELECT DISTINCT repo FROM file WHERE repo IN ({PUBLIC_REPOS})")]:
         d = repos.get(repo)
         if d is None:
@@ -663,6 +667,13 @@ def script_lots(con: sqlite3.Connection, public: bool, facts: Any = None) -> dic
                 if swhid:
                     extra["swhid"] = swhid
                 via = file_via(source, f["path"], listed) if source and source.get("via") else ""
+                if via:
+                    extra["via"] = via
+            elif (repo in by_source and f["no_text"] and sha and source is not None
+                  and not (repo_withheld or file_withheld or is_note) and "binary" not in (f["note"] or "").lower()):
+                # No copy by design: the reader's browser fetches it from its source and checks it.
+                extra = {"sha256": sha, "size": f["size"], "from_source": True}
+                via = file_via(source, f["path"], listed) if source.get("via") else ""
                 if via:
                     extra["via"] = via
             fields = {

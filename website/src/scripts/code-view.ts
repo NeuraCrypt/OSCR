@@ -272,7 +272,7 @@ export function codeView(data: ReaderData, hooks: { url(file: number, range: Ran
   function sourceNotice(i: number, f: FromSource): (string | Node)[] {
     const r = data.repos[data.files[i].repo];
     return [
-      `${shownFrom(f.plan, r.name, r.source?.via ?? "")} ${noCopy(data.site, r.license)} `,
+      `${shownFrom(f.plan, r.name, r.source?.via ?? "")} ${noCopy(data.site, r.license, data.files[i].why === "source")} `,
       link("/policies/code/", "How this works"),
       " · ",
       link(removalUrl(data.paperId), "Request its removal"),

@@ -406,7 +406,9 @@ def openalex_pending(con: sqlite3.Connection, *, everything: bool = False, now: 
     for r in con.execute(
             "SELECT a.id, a.enriched_at, o.status, o.fetched_at, o.checked_at FROM article a "
             "LEFT JOIN openalex_record o ON o.article_id = a.id "
-            f"WHERE a.scanned_at IS NOT NULL AND (a.doi != '' OR a.pmid != '') ORDER BY {_OPENALEX_ORDER}"):
+            # The AI papers (oscr/aiimport.py) are enriched by the AI harvester, in its own database.
+            f"WHERE a.scanned_at IS NOT NULL AND a.source != 'arxiv' AND (a.doi != '' OR a.pmid != '') "
+            f"ORDER BY {_OPENALEX_ORDER}"):
         if r["status"] is None or (r["status"] == openalex.MISSING and r["checked_at"] < retry):
             out.append((r["id"], True))
         elif everything and r["checked_at"] < again:
@@ -485,7 +487,8 @@ def backfill(con: sqlite3.Connection, client: Any, *, everything: bool = False, 
     except httpx.HTTPError as e:  # the notices wait for the next run; the rest goes on
         report(f"  ! Retraction Watch data not refreshed: {e}")
     fetched = fetch_epmc_records(con, client, report=report) if epmc else 0
-    where = "scanned_at IS NOT NULL" + ("" if everything else " AND enriched_at IS NULL")
+    # The AI papers (oscr/aiimport.py) are enriched by the AI harvester, in its own database.
+    where = "scanned_at IS NOT NULL AND source != 'arxiv'" + ("" if everything else " AND enriched_at IS NULL")
     ids = [r[0] for r in con.execute(f"SELECT id FROM article WHERE {where} ORDER BY published DESC")]
     ids = ids[:maximum] if maximum else ids
     done = errors = 0

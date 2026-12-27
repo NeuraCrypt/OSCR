@@ -53,7 +53,7 @@ MIN_CONFIDENCE: float = 0.6
 #: published at all (D7).
 HIDDEN_FACETS: tuple[str, ...] = ("on_topic",)
 #: The facets in the order the site shows them; any other facet comes after, by name.
-FACET_ORDER: tuple[str, ...] = ("modality", "organism", "population", "subfield")
+FACET_ORDER: tuple[str, ...] = ("modality", "organism", "population", "subfield", "arxiv_area")
 #: The lookup's shards: the first LOOKUP_HEX hex characters of sha1(DOI), 16**2 = 256. The
 #: website's lookup page reads the same number (website/src/lib/shards.ts, LOOKUP_HEX; a test
 #: checks that they agree).
@@ -492,7 +492,9 @@ def _kept(rows: list[sqlite3.Row]) -> set[str]:
 def _category_name(facet: str, value: str) -> str:
     """The display name of a category value ("structural_mri" → "Structural MRI / diffusion"),
     from the classification's vocabulary; the value itself when the vocabulary lacks it."""
-    from . import classify
+    from . import aiimport, classify
+    if facet == aiimport.FACET:
+        return aiimport.area_name(value)
     spec = classify.VOCABULARY.get("facets", {}).get(facet, {})
     return next((x.get("name") or value for x in spec.get("values", []) if x.get("value") == value), value)
 

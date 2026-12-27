@@ -545,10 +545,13 @@ def reverify(con: sqlite3.Connection, client: Client, opts: Options, *,
     """Re-verify the code repositories that are stale (more than `reverify_after_days`
     days) or were left unreachable, an outage during verification must not leave them
     failing forever. Returns the number of papers taken up again."""
+    # The AI papers copied from the AI harvester's database (oscr/aiimport.py) are that harvester's to
+    # verify: it re-verifies them in its own database, and the next copy brings the result.
     ids = [r["id"] for r in con.execute(
         "SELECT DISTINCT l.article_id AS id FROM link l JOIN repository r ON r.repo = l.repo "
+        "JOIN article a ON a.id = l.article_id "
         "WHERE l.role != 'third_party_tool' AND (l.role = 'code' OR l.kind IN "
-        "('forge', 'archive', 'execution', 'model')) "
+        "('forge', 'archive', 'execution', 'model')) AND a.source != 'arxiv' "
         "AND (r.state IN ('unverified', 'unreachable') OR r.verified_at < ?)",
         (time.time() - opts.reverify_after_days * 86400,))]
     done = 0

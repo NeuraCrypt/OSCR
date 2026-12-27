@@ -287,8 +287,10 @@ export function shownFrom(plan: Extract<Plan, { ok: true }>, repoName: string, r
   return `Shown from ${plan.place}${commit ? ` at commit ${commit}` : ""}, where its authors published it.`;
 }
 
-/** Why the registry keeps no copy of it. */
-export function noCopy(site: string, license: string): string {
+/** Why the registry keeps no copy of it. `byDesign`: an AI or computer science paper's file, which the
+ *  registry never copies whatever its license (oscr/aiimport.py). */
+export function noCopy(site: string, license: string, byDesign = false): string {
+  if (byDesign) return `${site} keeps no copy of the code of the AI and computer science papers: it checks this file against the fingerprint it recorded. Rights remain with its authors.`;
   const why = license
     ? `the license of this repository (${license}) is not one it has verified to allow redistribution`
     : "this repository has no license that allows redistribution";

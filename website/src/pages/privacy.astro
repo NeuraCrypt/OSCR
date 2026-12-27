@@ -227,6 +227,11 @@ const toc = [
     organization, postal address, affiliation, whether the author is the corresponding one, linked to the paper, its
     DOI, title, journal and date.
   </p>
+  <p>
+    For the AI and computer science papers read from arXiv, no email address is read or kept: what the operator keeps
+    privately of their authors is the names, ORCID iDs and affiliations their papers publish, which their records also
+    show.
+  </p>
   <ul>
     <li>They are kept to cite the authors of the code correctly, and to reach an author about their own work (their
       tracing map, a correction, a removal).</li>
@@ -280,7 +285,7 @@ const toc = [
     </table>
   </div>
   <p>
-    The harvester also reads, about papers and code, OpenAlex, Crossref, DataCite, doi.org, the Retraction Watch data,
+    The harvester also reads, about papers and code, arXiv (the AI and computer science papers), DBLP, Hugging Face, OpenAlex, Crossref, DataCite, doi.org, the Retraction Watch data,
     Software Heritage and the forges and archives the papers cite; the site asks doi.org and the cited forges whether a
     submitted DOI and links exist. They receive identifiers of papers and repositories, and no data about visitors, except
     the hosts your browser fetches a file from, above.
