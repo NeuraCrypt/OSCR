@@ -301,6 +301,12 @@ def pending(out: sqlite3.Connection, model: str, limit: int, first: set[int] | N
     return rows[:limit] if limit else rows
 
 
+def _paragraphs(source: sqlite3.Connection, cache: Path | str, article_id: str) -> list[align.Paragraph] | None:
+    row = source.execute("SELECT id, fulltext_id, pmcid FROM article WHERE id = ?", (article_id,)).fetchone()
+    xml = findings.cached_fulltext(cache, row) if row else None
+    return align.paper_paragraphs(xml) if xml else None
+
+
 def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, client: Ollama, *,
         model: str = DEFAULT_MODEL, limit: int = 0, now: bool = False, nightly_lock: Path | None = None,
         first: set[int] | None = None, only_first: bool = False, report: Callable[[str], None] = print) -> dict[str, int]:
@@ -310,20 +316,20 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
     if not ok:
         report(f"not now: {why}")
         return {"not_now": 1}
-    texts: dict[str, list[align.Paragraph] | None] = {}
+    todo = pending(out, model, limit, first, only_first)
+    # Every paper's text first, in one go: some may be on the external disk (findings.cached_fulltext), which
+    # must not be asked for one more file at each finding, for hours.
+    texts = {art: _paragraphs(source, cache, art) for art in dict.fromkeys(f["article_id"] for f in todo)}
     files: dict[str, dict[tuple[str, str], str]] = {}
     try:
-        for n, f in enumerate(pending(out, model, limit, first, only_first), 1):
+        for n, f in enumerate(todo, 1):
             ok, why = may_run(nightly_lock, now)
             if not ok or (not now and seconds_left() < MIN_SECONDS):
                 report(f"stopped after {n - 1}: {why or 'the window ends'}")
                 tally["stopped"] = 1
                 break
             art = f["article_id"]
-            if art not in texts:
-                row = source.execute("SELECT id, fulltext_id, pmcid FROM article WHERE id = ?", (art,)).fetchone()
-                xml = findings.cached_fulltext(cache, row) if row else None
-                texts[art] = align.paper_paragraphs(xml) if xml else None
+            if art not in files:
                 files[art] = {(d["repo"], d["path"]): d["text"] for d in findings.code_files(source, art)}
             paras = {p.index: p.text for p in texts[art] or []}
             code = files[art].get((f["repo"], f["path"]))

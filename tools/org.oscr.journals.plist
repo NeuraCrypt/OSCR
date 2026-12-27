@@ -4,8 +4,11 @@
   OSCR Journals, every night at 01:05 (tools/journals_night.sh): phase 1's findings, then phase 2's
   second reading by the local model, which stops at 04:00 (D6 allows 01:00-07:00; the nightly
   publication starts at 04:17). Runs from the journals' worktree (@ROOT@), reads the main
-  checkout's database read-only (@MAIN@), writes only @REVIEW@/findings.db.
-  Template: the journals' start script replaces @ROOT@, @MAIN@, @REVIEW@ and @LOGS@.
+  checkout's database read-only (@MAIN@), writes only @REVIEW@/findings.db, on the internal disk
+  (org.oscr.journals-intake copies it to the external one once a night, during the publication).
+  A paper's text older than the harvester's cache keeps on the internal disk (oscr/coldcache.py) is read
+  from @COLD@, on the external one, all of them in one go at the start.
+  Template: @ROOT@, @MAIN@, @REVIEW@, @COLD@ and @LOGS@ are replaced at install.
 -->
 <plist version="1.0">
 <dict>
@@ -45,6 +48,8 @@
     <string>@MAIN@</string>
     <key>OSCR_REVIEW_DIR</key>
     <string>@REVIEW@</string>
+    <key>OSCR_COLD_CACHE</key>
+    <string>@COLD@</string>
   </dict>
   <key>StandardOutPath</key>
   <string>@LOGS@/journals.log</string>

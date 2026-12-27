@@ -323,3 +323,16 @@ def test_every_action_parses_through_the_harvesters_parser(harvest, tmp_path, ca
     assert cli.main(base + ["second-read", *out, "--model", "m", "--ollama", "http://127.0.0.1:9",
                             "--nightly-lock", str(tmp_path / "lock")]) == 0
     assert "findings written to" in capsys.readouterr().out
+
+
+def test_an_old_text_is_read_from_the_external_disk_only_when_it_is_not_here(harvest, tmp_path, monkeypatch):
+    path, cache = harvest
+    here = tmp_path / "ssd-cache"
+    monkeypatch.delenv("OSCR_COLD_CACHE", raising=False)
+    out = findings.open_out(tmp_path / "f.db")
+    assert findings.run(findings.open_source(path), out, here, modalities=[]) == {"no_fulltext_in_cache": 1}
+    monkeypatch.setenv("OSCR_COLD_CACHE", str(cache))
+    assert findings.run(findings.open_source(path), out, here, modalities=[], redo=True)["reviewed"] == 1
+    monkeypatch.setenv("OSCR_COLD_CACHE", str(tmp_path / "unplugged"))
+    assert findings.run(findings.open_source(path), out, cache, modalities=[], redo=True)["reviewed"] == 1
+    assert not (tmp_path / "unplugged").exists()
