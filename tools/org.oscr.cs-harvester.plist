@@ -3,16 +3,16 @@
 <!--
   The AI and computer science HARVESTER (`oscr arxiv run`, docs/AI_HARVESTER.md). The owner's rule
   (2026-12-13): it works all the time, except at the nightly publication's critical moments. It waits
-  while the nightly holds its lock and runs a step that works the external disk, the memory or the
-  line hard (everything but reconcile, search, community, contacts, forge, linkfeeds); it reads the
-  nightly's step in the main checkout's data/state/cycles.db.
-  KeepAlive/PathState: launchd keeps it alive as long as the external disk's folder holds oscr.ready,
-  and starts it again after a crash, at most once every 2 minutes (ThrottleInterval).
-  Template: the installer's cs option replaces @ROOT@, @LOGS@, @CS@ and @MAIN@ (the main checkout,
+  while the nightly holds its lock and runs a step outside arxivharvest.CALM_STEPS (the export, the
+  deployment); it reads the nightly's step in the main checkout's data/state/cycles.db.
+  KeepAlive/PathState: launchd keeps it alive as long as its folder holds oscr.ready, and starts it again after a crash, at most once every 2 minutes (ThrottleInterval).
+  Template: the installer's cs option replaces @ROOT@, @LOGS@, @CS@, @HEAVY@ and @MAIN@ (the main checkout,
   whose nightly lock it watches: it may run from a worktree of its own, ~/OSCR-cs).
 
-  Its own database, cache and clones live on the external disk (@CS@, /Volumes/Expansion/OSCR-heavy/cs
-  by default, OSCR_CS_HOME); the neuroscience database is never opened by it.
+  Its own database, cache and clones live on the internal disk (@CS@, the main checkout's data/cs by
+  default, OSCR_CS_HOME); once a night, during the publication, what is heavy goes to the external disk
+  (@HEAVY@, /Volumes/Expansion/OSCR-heavy/cs by default, OSCR_CS_HEAVY; oscr/cstransfer.py), which it
+  does not touch otherwise (the owner's rule, 2026-12-27). The neuroscience database is never opened by it.
 
   GitHub: the same token as the neuroscience harvester, asked every 2.5 s at most, and 3,000 requests
   of each hour left to the other one (net.QuotaLedger, OSCR_CS_GITHUB_INTERVAL, OSCR_CS_GITHUB_RESERVE).
@@ -68,6 +68,8 @@
     <string>/opt/homebrew/bin:/usr/bin:/bin</string>
     <key>PYTHONUNBUFFERED</key>
     <string>1</string>
+    <key>OSCR_CS_HEAVY</key>
+    <string>@HEAVY@</string>
     <key>OSCR_NIGHTLY_LOCK</key>
     <string>@MAIN@/data/state/nightly.lock</string>
   </dict>

@@ -1,10 +1,10 @@
 # The AI and computer science harvester
 
 A second harvester reads the papers of arXiv's AI and computer science categories, in its own
-database on the external disk, beside the neuroscience harvester (which reads Europe PMC and is
+database, beside the neuroscience harvester (which reads Europe PMC and is
 unchanged). The full plan, in ten phases, was written on 2026-12-13 and accepted by the owner that
 day: the first wave of categories (cs.LG, cs.AI, cs.CL, cs.CV, cs.NE, stat.ML), the database in
-`/Volumes/Expansion/OSCR-heavy/cs/`, a fixed window from 08:00 to 14:00 (Chicago; replaced the same day by the owner's rule "all the time,
+`/Volumes/Expansion/OSCR-heavy/cs/` (until 2026-12-27: see "One transfer a night" below), a fixed window from 08:00 to 14:00 (Chicago; replaced the same day by the owner's rule "all the time,
 except at the nightly's critical moments", below), new papers first
 then 2025 then older years, the same GitHub token under a shared quota, arXiv's DOI as a paper's
 main name, nothing published on the site before phase 8.
@@ -105,11 +105,11 @@ tests `tests/test_quota_ledger.py`.
   time, except at the critical moments". The first real day (13/12) showed why: the nightly
   publication ran from 04:17 to 13:30, so a window from 08:00 to 14:00 left it 30 minutes.
   - **A critical moment** (`critical_moment`) is the nightly publication holding its lock
-    (`data/state/nightly.lock`) while it runs a step that works the external disk, the memory or the
-    line hard: preflight, archive, export (the public database), dataset (the copy sent to Hugging
-    Face), deploy (the site's build and its upload), scripts, backup, and any step not named below.
-  - **The calm steps** (`CALM_STEPS`): reconcile, search, community, contacts, forge, linkfeeds. They
-    send a few rows over the network; the AI harvester works beside them.
+    (`data/state/nightly.lock`) while it runs preflight, archive, export, deploy (the site's build and
+    its upload), backup, or any step not named below.
+  - **The calm steps** (`CALM_STEPS`): reconcile, search, community, contacts, forge, linkfeeds, and,
+    since the harvest left the external disk (2026-12-27), dataset, scripts, outreach and swh. The AI
+    harvester works beside them.
   - The nightly's step is read from the main checkout's `data/state/cycles.db`, opened read only.
     Between two steps, or when that file cannot be read, the moment counts as critical.
   - During a critical moment it waits 10 minutes at a time. Otherwise it runs one pass over the
@@ -118,17 +118,27 @@ tests `tests/test_quota_ledger.py`.
     critical moment begins (looked at once a minute).
   - `--until HH:MM` (`OSCR_CS_UNTIL`) still ends the work at a fixed hour; empty, the default, never.
 - **The launchd task** `org.oscr.cs-harvester` (`tools/org.oscr.cs-harvester.plist`): kept alive
-  (`KeepAlive`, `PathState` on `oscr.ready` in its folder: nothing runs while the external disk is
-  unplugged), started again after a crash at most every 2 minutes, at low priority. Its database,
-  cache and clones are in `/Volumes/Expansion/OSCR-heavy/cs/` (`OSCR_CS_HOME`), its log in
+  (`KeepAlive`, `PathState` on `oscr.ready` in its folder), started again after a crash at most every 2
+  minutes, at low priority. Its database, cache and clones are in the main checkout's `data/cs/`
+  (`OSCR_CS_HOME`), its log in
   `~/Library/Logs/oscr/cs-harvester.log`. It is installed apart, only when asked:
   `tools/install_mac.sh --cs` (and `--cs-uninstall`); installed again, the task follows the new rule.
 - **From a worktree of its own.** The AI harvester may run from `~/OSCR-cs`, a git worktree at
   its branch, so the main checkout (`~/OSCR`, the nightly's) is not touched before the merge. It
   then watches the main checkout's nightly lock, named by `OSCR_NIGHTLY_LOCK` (the installer writes
   it in the task).
-- **Without the external disk**, `oscr arxiv run` does nothing and creates no folder: a folder
-  `/Volumes/Expansion/...` made on the internal disk would fill it.
+- **One transfer a night** (`oscr/cstransfer.py`, the owner's rule of 2026-12-27: the external disk
+  never works without a pause). The harvest works on the internal disk only. At the nightly's first
+  critical moment, while the publication works the external disk too, what is heavy goes to
+  `/Volumes/Expansion/OSCR-heavy/cs/` (`OSCR_CS_HEAVY`): every script's text, into a sealed and checked
+  segment (`archive/texts/`, about 3 times smaller); the cache's answers older than 3 days; a checked copy
+  of the database (`backup/`, the two latest). With no publication for two days, it is done anyway; under
+  20 GB free on the internal disk, the harvest waits. `oscr arxiv transfer` does it by hand.
+- **Without the external disk** the harvest goes on, and the transfer waits for it: no folder is ever
+  made under its name.
+- **Moving a database made before 2026-12-27**: stop the task, copy `oscr_cs.db` to `data/cs/`, run
+  `oscr ... arxiv transfer`, then `PRAGMA auto_vacuum = INCREMENTAL; VACUUM;`, then
+  `tools/install_mac.sh --cs`.
 
 ## Phase 6, first part: the AI facts of a paper's code
 
@@ -182,12 +192,12 @@ paper in `ai_fact`, out of the public database until phase 8.
 
 ```sh
 cd ~/OSCR
-mkdir -p /Volumes/Expansion/OSCR-heavy/cs
-.venv/bin/python -m oscr --db /Volumes/Expansion/OSCR-heavy/cs/oscr_cs.db \
-  --cache /Volumes/Expansion/OSCR-heavy/cs/cache --clones /Volumes/Expansion/OSCR-heavy/cs/clones \
+mkdir -p data/cs-try
+.venv/bin/python -m oscr --db data/cs-try/oscr_cs.db \
+  --cache data/cs-try/cache --clones data/cs-try/clones \
   --no-records arxiv sets
-.venv/bin/python -m oscr --db /Volumes/Expansion/OSCR-heavy/cs/oscr_cs.db \
-  --cache /Volumes/Expansion/OSCR-heavy/cs/cache --clones /Volumes/Expansion/OSCR-heavy/cs/clones \
+.venv/bin/python -m oscr --db data/cs-try/oscr_cs.db \
+  --cache data/cs-try/cache --clones data/cs-try/clones \
   --no-records arxiv read 2501.01234
 ```
 

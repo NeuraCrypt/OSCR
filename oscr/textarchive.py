@@ -211,14 +211,14 @@ class Tally:
 class Writer:
     """Fills the open segment; `seal` writes its checksum file and closes it for good."""
 
-    def __init__(self, root: Path, con: sqlite3.Connection):
+    def __init__(self, root: Path, con: sqlite3.Connection, after: int = 0):
         self.root = root
         (root / "segments").mkdir(parents=True, exist_ok=True)
         sealed = [int(p.name[:5]) for p in (root / "segments").glob("[0-9]" * 5 + ".db.sha256")]
         started = [int(p.name[:5]) for p in (root / "segments").glob("[0-9]" * 5 + ".db")]
         # A segment begun and not sealed (a night stopped) is reused: its rows are checked again.
         unsealed = sorted(set(started) - set(sealed))
-        self.number = unsealed[0] if unsealed else max(sealed + started, default=0) + 1
+        self.number = unsealed[0] if unsealed else max([after, *sealed, *started]) + 1
         self.path = root / "segments" / segment_name(self.number)
         self.seg = sqlite3.connect(self.path)
         self.seg.execute("PRAGMA journal_mode = DELETE")
@@ -291,8 +291,10 @@ def _chain(first, rest):
 
 def run(con: sqlite3.Connection, root: Path, *, budget_bytes: int = NIGHT_BUDGET_BYTES,
         min_age_days: float = MIN_AGE_DAYS, now: float | None = None,
-        deadline: float | None = None, report: Callable[[str], None] = lambda m: None) -> Tally:
-    """Move old texts out of the database into the archive, within a budget of raw bytes."""
+        deadline: float | None = None, after: int = 0,
+        report: Callable[[str], None] = lambda m: None) -> Tally:
+    """Move old texts out of the database into the archive, within a budget of raw bytes. `after`: the
+    last segment number already used elsewhere (segments made in one folder, then moved to another)."""
     ensure_schema(con)
     now = time.time() if now is None else now
     tally = Tally()
@@ -300,7 +302,7 @@ def run(con: sqlite3.Connection, root: Path, *, budget_bytes: int = NIGHT_BUDGET
     first = next(batches, None)
     if first is None:
         return tally
-    writer = Writer(root, con)
+    writer = Writer(root, con, after)
     try:
         for chunk in _chain(first, batches):
             if tally.raw_bytes >= budget_bytes or (deadline is not None and time.time() > deadline):
@@ -337,7 +339,7 @@ def run(con: sqlite3.Connection, root: Path, *, budget_bytes: int = NIGHT_BUDGET
             if writer.bytes() >= SEGMENT_MAX_BYTES:
                 tally.segments.append(writer.seal())
                 report(f"text archive: segment {tally.segments[-1]} sealed")
-                writer = Writer(root, con)
+                writer = Writer(root, con, after)
     finally:
         # Sealed even when the night stops on an error: its rows were checked, rows were emptied.
         if writer.rows:

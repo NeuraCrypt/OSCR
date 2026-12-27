@@ -42,27 +42,35 @@ if [[ ${1:-} == --wake ]]; then
 fi
 
 # The AI and computer science harvester (docs/AI_HARVESTER.md): its own task, kept alive all the time
-# but the nightly's critical steps, its database on the external disk. Installed only when asked; `--cs-uninstall` removes it.
+# but the nightly's critical steps, on the internal disk, with one transfer a night to the external one. Installed only when asked; `--cs-uninstall` removes it.
 if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
   task=org.oscr.cs-harvester
   if [[ $1 == --cs-uninstall ]]; then
     remove $task
-    echo "$task removed. Its data stays on the external disk."
+    echo "$task removed. Its data stays."
     exit 0
   fi
   # `|| true`: with no such line, grep's failure would end the script silently (set -e, pipefail).
   CS=$(grep "^OSCR_CS_HOME=" $SETTINGS 2>/dev/null | tail -1 | cut -d= -f2 || true)
-  CS=${CS:-/Volumes/Expansion/OSCR-heavy/cs}
-  if [[ ! -d ${CS:h} ]]; then
-    echo "${CS:h} is not there: plug the external disk in, then run this again."
+  HEAVY=$(grep "^OSCR_CS_HEAVY=" $SETTINGS 2>/dev/null | tail -1 | cut -d= -f2 || true)
+  HEAVY=${HEAVY:-/Volumes/Expansion/OSCR-heavy/cs}
+  # The main checkout (the first worktree): its nightly lock is the one to wait for, and its data
+  # folder, on the internal disk, holds the harvest of the day.
+  MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}' || true)
+  MAIN=${MAIN:-$ROOT}
+  CS=${CS:-$MAIN/data/cs}
+  if [[ ! -d ${HEAVY:h} ]]; then
+    echo "${HEAVY:h} is not there: plug the external disk in, then run this again."
     exit 1
   fi
-  mkdir -p $CS $AGENTS $LOGS
-  touch $CS/oscr.ready  # launchd keeps the task alive while this file is there (the disk mounted)
+  if [[ ! -f $CS/oscr_cs.db && -f $HEAVY/oscr_cs.db ]]; then
+    echo "$HEAVY/oscr_cs.db is there and $CS/oscr_cs.db is not: copy it first (docs/AI_HARVESTER.md)."
+    exit 1
+  fi
+  mkdir -p $CS $HEAVY $AGENTS $LOGS
+  touch $CS/oscr.ready  # launchd keeps the task alive while this file is there
   new=$(mktemp)
-  # The main checkout (the first worktree): its nightly lock is the one to wait for.
-  MAIN=$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}' || true)
-  sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" -e "s|@MAIN@|${MAIN:-$ROOT}|g" \
+  sed -e "s|@ROOT@|$ROOT|g" -e "s|@LOGS@|$LOGS|g" -e "s|@CS@|$CS|g" -e "s|@HEAVY@|$HEAVY|g" -e "s|@MAIN@|$MAIN|g" \
     "$HERE/$task.plist" > $new
   plutil -lint -s $new
   mv $new $AGENTS/$task.plist
@@ -73,7 +81,7 @@ if [[ ${1:-} == --cs || ${1:-} == --cs-uninstall ]]; then
     sleep 1
   done
   launchctl print $DOMAIN/$task >/dev/null || { echo "  ✗ $task did not load"; exit 1; }
-  echo "Installed: $task, all the time but the nightly's critical steps, database $CS/oscr_cs.db"
+  echo "Installed: $task, all the time but the nightly's critical steps, database $CS/oscr_cs.db, one transfer a night to $HEAVY"
   echo "  Log: tail -f $LOGS/cs-harvester.log"
   exit 0
 fi

@@ -296,11 +296,17 @@ def _arxiv(con, client: Client, opts, a) -> None:
     sources = Path(opts.cache) / "arxiv-src"
     # The classification reads the harvested categories from the environment (aipaper.classify).
     os.environ["OSCR_ARXIV_CATEGORIES"] = a.categories
-    if a.action == "run":
+    if a.action in ("run", "transfer"):
+        from . import cstransfer
+        transfer = cstransfer.Transfer(con, client, Path(a.db).parent, Path(opts.cache), cstransfer.heavy_folder(settings()),
+                                       report=lambda m: print(m, flush=True))
+        if a.action == "transfer":
+            transfer.run()
+            return
         print(arxivharvest.run_window(
             con, client, [c.strip() for c in a.categories.split(",") if c.strip()], opts, until=a.until,
             initial_days=a.days, venues=a.max or 500, back_to=a.back_to, sources=sources,
-            report=lambda m: print(m, flush=True)))
+            report=lambda m: print(m, flush=True), transfer=transfer))
         return
     if a.action == "backfill":
         deadline = time.time() + a.hours * 3600 if a.hours else None
@@ -394,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ax = sp.add_parser("arxiv", help="the AI and computer science papers, from arXiv (its own database: --db)")
     ax.add_argument("action", choices=["pass", "read", "sets", "venues", "run", "backfill", "pwc-import", "pwc-check",
-                                       "pwc-stats"],
+                                       "pwc-stats", "transfer"],
                     help="pass: new versions since each category's cursor; read: papers by arXiv id; "
                          "sets: arXiv's set names, to check the categories; venues: where the papers "
                          "were published, from Crossref and DBLP (--max papers, 500 by default); run: "
@@ -403,7 +409,8 @@ def main(argv: list[str] | None = None) -> int:
                          "older papers, month by month back to --back-to; pwc-import: "
                          "Papers with Code's frozen links (Hugging Face, or --file); pwc-check: their "
                          "repositories, by git ls-remote (--max, 1,000 by default); pwc-stats: the figures "
-                         "per year (oscr/pwc.py)")
+                         "per year (oscr/pwc.py); transfer: what is heavy goes to the external disk now "
+                         "(oscr/cstransfer.py; `run` does it once a night)")
     ax.add_argument("ids", nargs="*", help="arXiv ids, for read (2501.01234)")
     ax.add_argument("--categories", default=cfg.get("OSCR_ARXIV_CATEGORIES", ",".join(arxiv.WAVE_1)),
                     help="comma-separated arXiv categories (default: the first wave, the core of AI)")
@@ -693,9 +700,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     opts = _options(a)
     if a.command == "arxiv" and a.action == "run" and not Path(a.db).parent.is_dir():
-        # launchd's start with the external disk unplugged: never make /Volumes/Expansion/... on
-        # the internal disk (the owner's rule: only the external disk grows).
-        print(f"{Path(a.db).parent} is not there (the external disk is not mounted?): nothing done")
+        # A database folder that is not there is never made: under an unplugged disk's name
+        # (/Volumes/Expansion/...), it would fill the internal one.
+        print(f"{Path(a.db).parent} is not there (an external disk not mounted?): nothing done")
         return 0
     con = db.open_db(opts.db)
     # Arret propre pour TOUTES les commandes (launchd envoie SIGTERM) : exit 0 fait tourner le

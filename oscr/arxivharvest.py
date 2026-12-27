@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from . import aifacts, aipaper, db, harvest, pwc
 from .net import Client, Outage
@@ -246,10 +247,12 @@ LOCK_CHECK_S = 60.0
 
 
 #: The nightly's steps the AI harvester leaves alone (decided 2026-12-13 by the owner: "it works all the
-#: time, except at the critical moments"). They read or write the external disk hard (the archive, the
-#: public database, the copies sent to Hugging Face), need the Mac's memory (the site's build) or its
-#: line (the deployment). A step not named in CALM_STEPS counts as critical, so a new step is safe.
-CALM_STEPS = frozenset({"reconcile", "search", "community", "contacts", "forge", "linkfeeds"})
+#: time, except at the critical moments"): the export (both disks, the memory) and the deployment (the
+#: site's build, the line). Since 2026-12-27 the harvest works on the internal disk only, so the steps
+#: that only work the external disk or send files (dataset, scripts) no longer stop it. A step not named
+#: in CALM_STEPS counts as critical, so a new step is safe.
+CALM_STEPS = frozenset({"reconcile", "search", "community", "contacts", "forge", "linkfeeds", "dataset", "scripts",
+                        "outreach", "swh"})
 
 
 def nightly_step(cycles_db: Path) -> str | None:
@@ -307,11 +310,14 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
                until: str = "", initial_days: int = 7, venues: int = 500, back_to: str = "2025-01",
                sources: Path | None = None, report: Callable[[str], None] = print,
                locked: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep,
-               now: Callable[[], float] = time.time) -> dict[str, int]:
+               now: Callable[[], float] = time.time, transfer: Any = None) -> dict[str, int]:
     """`oscr arxiv run`: the AI harvester, kept alive by launchd (tools/org.oscr.cs-harvester.plist).
     The owner's rule (2026-12-13): it works all the time, except at the nightly publication's critical
     moments (`critical_moment`: the lock held and a step outside CALM_STEPS). `until` (local time,
     "HH:MM") ends the work at that hour instead; empty, the default, it never ends by itself.
+
+    `transfer` (oscr/cstransfer.py): the harvest works on the internal disk; at the night's first critical
+    moment what is heavy goes to the external disk, once, while the publication works that disk too.
 
     While a critical moment lasts, wait; otherwise one pass over the categories (interrupted at `until`
     or when a critical moment begins), then the published venues of up to `venues` papers (Crossref,
@@ -337,8 +343,13 @@ def run_window(con, client: Client, categories: Iterable[str], opts: harvest.Opt
             report(f"arXiv window closed at {until}: {done}")
             return done
         if locked():
+            if transfer is not None:
+                transfer.night()
             done["waits"] += 1
             report("the nightly publication is at a critical step: the AI harvester waits")
+            sleep(min(NIGHTLY_WAIT_S, max(1.0, end - now())))
+            continue
+        if transfer is not None and not transfer.day():
             sleep(min(NIGHTLY_WAIT_S, max(1.0, end - now())))
             continue
         t = run_pass(con, client, categories, opts, initial_days=initial_days, deadline=end,

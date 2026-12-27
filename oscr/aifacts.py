@@ -236,6 +236,13 @@ def reproducibility(con: sqlite3.Connection, repo: str) -> dict[str, bool]:
     except ValueError:
         files = []
     files = [f for f in files if isinstance(f, str)]
+    if con.execute("SELECT 1 FROM file WHERE repo = ? AND text IS NULL AND archived != '' LIMIT 1", (repo,)).fetchone():
+        # Its texts are on the external disk, which is not read all day (oscr/cstransfer.py): the facts are
+        # those found when they were here, for another paper of the same repository.
+        known = con.execute("SELECT repro FROM ai_fact WHERE repo = ? AND repro != '{}' ORDER BY computed_at DESC LIMIT 1",
+                            (repo,)).fetchone()
+        if known:
+            return json.loads(known["repro"])
     texts = con.execute("SELECT path, text FROM file WHERE repo = ? AND text IS NOT NULL", (repo,)).fetchall()
     paths = files or [t["path"] for t in texts]
     readme = "\n".join(t["text"] for t in texts if re.match(r"(?i)^readme", t["path"].rsplit("/", 1)[-1]))
