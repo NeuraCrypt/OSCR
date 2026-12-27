@@ -59,9 +59,13 @@ its own database `OSCR_CS_HOME`/oscr_cs.db on the external disk; plan
 `docs/AI_HARVESTER.md`). Every night, just before the export, `oscr/aiimport.py` copies them into the
 main database (`OSCR_AI_IMPORT=0` stops it), so the whole publication handles them unchanged:
 
-- **Copied**: the paper (`source = 'arxiv'`) and its rows, its repositories and their FILES' FACTS
-  (path, language, size, lines, digest), **never the files' text** (about 0.5 GB a day, too much for
-  the internal disk). The reader shows those files from their source, checked against their digest
+- **Copied**: the paper (`source = 'arxiv'`) and its rows, its repositories (their file list cut to
+  the root's names, a Zenodo record's kept whole). Their FILES' FACTS (path, language, size, lines,
+  digest) go to their own database on the external disk (`aiimport.files_database`, `site_files.db`
+  next to the AI database, `OSCR_AI_FILES`), **never into the main database**: only the external disk
+  grows (the owner's rule of 2026-11-07); the export and the search push read them through
+  `aiimport.files_attached` (a temporary view `file` over both; unplugged, the AI papers show without
+  their files). **Never the files' text** (about 0.5 GB a day). The reader shows those files from their source, checked against their digest
   (`catalog.script_lots` `from_source`, `src/lib/reader.ts` why `source`). Never copied: the contacts,
   the AI harvester's own tables.
 - **In scope by the owner**: each copied paper gets an `on_topic` row of method `owner`; its arXiv

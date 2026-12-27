@@ -1,5 +1,6 @@
 """The AI and computer science papers copied into the main database (oscr/aiimport.py, phase 8)."""
 import hashlib
+import sqlite3
 import time
 
 from oscr import aiimport, catalog, db, entities
@@ -46,10 +47,15 @@ def test_a_paper_is_copied_with_its_files_facts_but_never_their_text(tmp_path):
     assert counts["papers"] == 1 and counts["repositories"] == 1 and counts["files"] == 2
     a = main.execute("SELECT * FROM article").fetchone()
     assert a["source"] == "arxiv" and a["on_topic"] == "yes" and a["status"] == "code_verified"
-    files = main.execute("SELECT path, digest, text FROM file ORDER BY path").fetchall()
-    assert [f["path"] for f in files] == ["train.py", "weights.bin"]
-    assert all(f["text"] is None for f in files)
-    assert files[0]["digest"] == hashlib.sha256(text.encode()).hexdigest()
+    # The files' facts are in their own database next to the AI one (the external disk), none in the
+    # main one (the internal disk must not grow with them).
+    assert main.execute("SELECT COUNT(*) FROM file").fetchone()[0] == 0
+    facts = sqlite3.connect(tmp_path / aiimport.FILES_NAME)
+    files = facts.execute("SELECT path, digest, text FROM file ORDER BY path").fetchall()
+    assert [f[0] for f in files] == ["train.py", "weights.bin"]
+    assert all(f[2] is None for f in files)
+    assert files[0][1] == hashlib.sha256(text.encode()).hexdigest()
+    facts.close()
     # The owner put them in scope: the neuroscience classifier never takes them off the site.
     assert main.execute("SELECT value FROM paper_category WHERE facet = 'on_topic' AND method = 'owner'").fetchone()[0] == "yes"
     assert main.execute("SELECT value FROM paper_category WHERE facet = 'arxiv_area'").fetchone()[0] == "cs.LG"
@@ -65,7 +71,11 @@ def test_the_site_shows_the_files_from_their_source_checked_by_their_digest(tmp_
     ai.close()
     main = db.open_db(tmp_path / "main.db")
     aiimport.import_papers(main, tmp_path / "ai.db", report=lambda m: None)
-    entry = catalog.script_lots(main, public=True)[catalog.lot_of("github.com/lab/model")]["github.com/lab/model"]
+    with aiimport.files_attached(main, tmp_path / aiimport.FILES_NAME, report=lambda m: None) as there:
+        assert there
+        entry = catalog.script_lots(main, public=True)[catalog.lot_of("github.com/lab/model")]["github.com/lab/model"]
+    # Outside, the main database's own table again.
+    assert main.execute("SELECT COUNT(*) FROM file").fetchone()[0] == 0
     by = {f["path"]: f for f in entry["files"]}
     assert by["train.py"]["from_source"] is True
     assert by["train.py"]["sha256"] == hashlib.sha256(text.encode()).hexdigest()
@@ -126,3 +136,38 @@ def test_a_commit_no_forge_serves_is_dropped():
     row = {"kind": "archive", "commit_id": "f" * 64}  # an archive's version is not a git commit
     aiimport._git_commit(row)
     assert row["commit_id"] == "f" * 64
+
+
+def test_the_export_lists_nothing_of_theirs_when_the_disk_is_unplugged(tmp_path):
+    main = db.open_db(tmp_path / "main.db")
+    said = []
+    with aiimport.files_attached(main, tmp_path / "missing.db", report=said.append) as there:
+        assert not there
+    assert "not there" in said[0]
+    assert main.execute("SELECT COUNT(*) FROM file").fetchone()[0] == 0
+
+
+def test_a_repository_a_neuroscience_paper_takes_leaves_the_facts(tmp_path):
+    ai, _ = _ai_world(tmp_path / "ai.db")
+    main = db.open_db(tmp_path / "main.db")
+    aiimport.import_papers(main, tmp_path / "ai.db", report=lambda m: None)
+    main.execute("INSERT INTO article (id, doi, title, source, status, families, methods, scanned_at, updated_at, "
+                 "on_topic) VALUES ('PMC1', '10.1/neuro', 'Neuro', 'europepmc', 'code_verified', '[]', '[]', 1, 1, 'yes')")
+    main.execute("INSERT INTO link (article_id, repo, url, host, kind, role, confidence, found_by) VALUES "
+                 "('PMC1', 'github.com/lab/model', 'https://github.com/lab/model', 'github.com', 'forge', 'code', "
+                 "'high', 'text')")
+    main.commit()
+    ai.execute("UPDATE article SET updated_at = ?", (time.time() + 10,))
+    ai.commit()
+    aiimport.import_papers(main, tmp_path / "ai.db", report=lambda m: None)
+    facts = sqlite3.connect(tmp_path / aiimport.FILES_NAME)
+    assert facts.execute("SELECT COUNT(*) FROM file").fetchone()[0] == 0
+
+
+def test_a_repository_keeps_only_its_root_names_but_a_zenodo_record_its_whole_list():
+    row = {"kind": "forge", "host": "github.com", "commit_id": "a" * 40, "files": '["README.md", "src/a.py", "LICENSE"]'}
+    aiimport._fit_repository(row)
+    assert row["files"] == '["README.md", "LICENSE"]'
+    row = {"kind": "archive", "host": "zenodo.org", "commit_id": "", "files": '["data/x.py"]'}
+    aiimport._fit_repository(row)
+    assert row["files"] == '["data/x.py"]'

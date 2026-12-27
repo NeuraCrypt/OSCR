@@ -12,9 +12,11 @@ What is copied, and what is not:
   authors, references, topics, datasets, categories, OpenAlex's record). Its arXiv categories are its
   `paper_category` rows of the facet `arxiv_area` (written by the AI harvester, `oscr/aipaper.py` on its
   branch), shown on the site as the facet "arXiv category".
-- **The repositories and their files' facts** (path, language, size, lines, digest), never the files'
-  TEXT: 4.8 GB for the first 6,139 papers, about 0.5 GB a day, which the internal disk cannot hold for
-  long (the owner's rule: the SSD keeps the live engine only). The site shows those files from where
+- **The repositories**, into the main database. **Their files' facts** (path, language, size, lines,
+  digest) go to a database of their own on the external disk (`files_database`, about 260 MB for the
+  first 6,139 papers), never into the main one on the internal disk (the owner's rule of 2026-11-07:
+  only the external disk grows); the export reads them through `files_attached`. Never the files'
+  TEXT: 4.8 GB for the first 6,139 papers, about 0.5 GB a day. The site shows those files from where
   their authors published them, at the pinned commit, checked against their SHA-256 (the reader's
   existing fallback, `catalog.script_lots`, `src/lib/source.ts`). They never leave as a copy.
 - **Never**: the contact details (`contact`, `contact_suppressed`), the AI harvester's own tables
@@ -30,10 +32,12 @@ The AI database is opened read only; the AI harvester keeps writing to it meanwh
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -69,6 +73,8 @@ IN_SCOPE_REASON = '["AI and computer science paper from arXiv, in scope by the o
 
 #: The main database's meta key: when the last import began (the AI database's clock).
 META_KEY = "ai_import_at"
+#: The files' facts database's name, next to the AI database (`files_database`).
+FILES_NAME = "site_files.db"
 
 #: A paper changed in the AI database this long before the last import is copied again (clock drift,
 #: a pass still writing when the last import read).
@@ -117,6 +123,60 @@ def database(cfg: dict[str, str]) -> Path:
     return Path(cfg.get("OSCR_CS_HOME") or DEFAULT_HOME) / "oscr_cs.db"
 
 
+def files_database(cfg: dict[str, str]) -> Path:
+    """Where the AI papers' files' facts are kept: on the external disk, next to the AI database
+    (`OSCR_AI_FILES` to put it elsewhere). Never in the main database, on the internal disk, which must
+    not grow with them (the owner's rule of 2026-11-07: only the external disk grows)."""
+    return Path(cfg.get("OSCR_AI_FILES") or database(cfg).parent / FILES_NAME)
+
+
+def open_files(con: sqlite3.Connection, path: Path) -> tuple[sqlite3.Connection, bool]:
+    """The files' facts database, its `file` table made like the main database's. Returns it, and True
+    when its table was (re)made: empty, it needs every paper's files again."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fcon = sqlite3.connect(path, timeout=30)
+    fcon.execute("PRAGMA journal_mode = WAL")
+    fcon.execute("PRAGMA synchronous = NORMAL")
+    made = False
+    if _columns(fcon, "file") != _columns(con, "file"):
+        made = True
+        fcon.execute("DROP TABLE IF EXISTS file")
+        for (sql,) in con.execute("SELECT sql FROM sqlite_master WHERE tbl_name = 'file' AND sql IS NOT NULL "
+                                  "ORDER BY type = 'index'"):
+            fcon.execute(sql)
+        fcon.commit()
+    return fcon, made
+
+
+@contextmanager
+def files_attached(con: sqlite3.Connection, path: Path, report: Callable[[str], None] = print) -> Iterator[bool]:
+    """While inside, `file` in `con` is the main database's files and the AI papers' files' facts
+    together (a temporary view over both), so the export reads them as one table; nothing is copied.
+    Read only: a write to `file` inside fails. Yields False, and changes nothing, when the facts are not
+    there (the external disk unplugged)."""
+    if not path.exists():
+        report(f"AI papers: {path} is not there (the external disk unplugged?): their files are not listed")
+        yield False
+        return
+    con.commit()
+    con.execute("ATTACH DATABASE ? AS ai_files", (str(path),))
+    try:
+        cols = _columns(con, "file")
+        theirs = {r[1] for r in con.execute("PRAGMA ai_files.table_info(file)")}
+        picked = ", ".join(_q(c) if c in theirs else f"NULL AS {_q(c)}" for c in cols)
+        names = ", ".join(map(_q, cols))
+        con.execute(f"CREATE TEMP VIEW file AS SELECT {names} FROM main.file "
+                    f"UNION ALL SELECT {picked} FROM ai_files.file")
+        try:
+            yield True
+        finally:
+            con.commit()
+            con.execute("DROP VIEW IF EXISTS temp.file")
+    finally:
+        con.commit()
+        con.execute("DETACH DATABASE ai_files")
+
+
 def _columns(con: sqlite3.Connection, table: str) -> list[str]:
     return [r[1] for r in con.execute(f"PRAGMA table_info({_q(table)})")]
 
@@ -130,10 +190,10 @@ def _q(name: str) -> str:
 
 
 class _Copy:
-    """The two databases: `src`, the AI one (read only), `con`, the main one."""
+    """The databases: `src`, the AI one (read only), `con`, the main one, `fcon`, the files' facts."""
 
-    def __init__(self, con: sqlite3.Connection, src: sqlite3.Connection) -> None:
-        self.con, self.src = con, src
+    def __init__(self, con: sqlite3.Connection, src: sqlite3.Connection, fcon: sqlite3.Connection) -> None:
+        self.con, self.src, self.fcon = con, src, fcon
         self.mine, self.theirs = _tables(con), _tables(src)
         self._common: dict[str, list[str]] = {}
         #: The writes of the batch being gathered (`later`, `put`), run by `flush`.
@@ -155,7 +215,7 @@ class _Copy:
 
     def put(self, table: str, where: str, args: list[str], *, how: str = "INSERT OR IGNORE",
             skip: tuple[str, ...] = (), upsert: dict[str, str] | None = None,
-            fix: Callable[[dict[str, Any]], None] | None = None) -> int:
+            fix: Callable[[dict[str, Any]], None] | None = None, into: sqlite3.Connection | None = None) -> int:
         """Copy the AI database's rows of `table` matching `where`. `upsert`: added, or updated in place
         (never deleted and inserted again, which would cascade to the main database's own rows, such as a
         person's correction); its values are column -> SQL deciding the new value (default: theirs)."""
@@ -176,13 +236,15 @@ class _Copy:
             sql = f"INSERT INTO {_q(table)} ({names}) VALUES ({marks}) ON CONFLICT DO UPDATE SET {sets}"
         else:
             sql = f"{how} INTO {_q(table)} ({names}) VALUES ({marks})"
-        self.ops.append(lambda: self.con.executemany(sql, rows))
+        target = into or self.con
+        self.ops.append(lambda: target.executemany(sql, rows))
         return len(rows)
 
-    def later(self, sql: str, args: Iterable[Any] = (), many: bool = False) -> None:
+    def later(self, sql: str, args: Iterable[Any] = (), many: bool = False, into: sqlite3.Connection | None = None) -> None:
         """A write, kept for `flush`."""
         args = list(args)
-        self.ops.append(lambda: self.con.executemany(sql, args) if many else self.con.execute(sql, args))
+        target = into or self.con
+        self.ops.append(lambda: target.executemany(sql, args) if many else target.execute(sql, args))
 
     def flush(self) -> None:
         """The writes gathered, in one short transaction: every slow read of the external disk happened
@@ -191,16 +253,21 @@ class _Copy:
         try:
             for op in ops:
                 op()
+            # The facts first: a paper whose files' facts are there before it is harmless (and the next
+            # import copies it again, its watermark not moved).
+            self.fcon.commit()
             self.con.commit()
         except BaseException:
+            self.fcon.rollback()
             self.con.rollback()
             raise
 
 
-def import_papers(con: sqlite3.Connection, ai_db: Path, *, everything: bool = False,
+def import_papers(con: sqlite3.Connection, ai_db: Path, *, files: Path | None = None, everything: bool = False,
                   report: Callable[[str], None] = print, now: float | None = None) -> dict[str, int]:
-    """Copy the AI harvester's papers into `con` (the main database). Only the papers changed since the
-    last import (and those the main database lacks), unless `everything`. Returns the counts."""
+    """Copy the AI harvester's papers into `con` (the main database), their files' facts into `files`
+    (default: next to `ai_db`, on the external disk). Only the papers changed since the last import (and
+    those the main database lacks), unless `everything`. Returns the counts."""
     counts = {"papers": 0, "skipped_known": 0, "repositories": 0, "files": 0, "shared": 0}
     if not ai_db.exists():
         report(f"AI papers: {ai_db} is not there (the external disk unplugged?): nothing copied tonight")
@@ -208,9 +275,10 @@ def import_papers(con: sqlite3.Connection, ai_db: Path, *, everything: bool = Fa
     started = time.time() if now is None else now
     uri = "file:" + quote(str(ai_db)) + "?mode=ro"
     src = sqlite3.connect(uri, uri=True, timeout=30)
+    fcon, made = open_files(con, files or ai_db.parent / FILES_NAME)
     try:
         con.commit()
-        _import(_Copy(con, src), everything, counts, report)
+        _import(_Copy(con, src, fcon), everything or made, counts, report)
         con.execute("INSERT OR REPLACE INTO meta (name, value) VALUES (?, ?)", (META_KEY, repr(started)))
         con.commit()
     except BaseException:
@@ -218,6 +286,7 @@ def import_papers(con: sqlite3.Connection, ai_db: Path, *, everything: bool = Fa
         raise
     finally:
         src.close()
+        fcon.close()
     report("AI papers: {papers} copied ({repositories} repositories, {files} files' facts, {shared} shared "
            "rows); {skipped_known} already known as neuroscience papers".format(**counts))
     return counts
@@ -282,14 +351,22 @@ def _copy_batch(cp: _Copy, ids: list[str], per_article: Iterable[str], counts: d
         f"SELECT repo FROM link WHERE article_id IN ({marks}) UNION SELECT repo FROM script "
         f"WHERE article_id IN ({marks})", ids + ids)})
     ours = _owned_repos(cp, repos)
+    # A repository a neuroscience paper now owns: its facts here would be listed twice.
+    theirs = sorted(set(repos) - set(ours))
+    for start in range(0, len(theirs), 500):
+        part = theirs[start:start + 500]
+        cp.later(f"DELETE FROM file WHERE repo IN ({','.join('?' * len(part))})", part, into=cp.fcon)
     for start in range(0, len(ours), 500):
         part = ours[start:start + 500]
         rmarks = ",".join("?" * len(part))
-        cp.put("repository", f"repo IN ({rmarks})", part, upsert={}, fix=_git_commit)
+        cp.put("repository", f"repo IN ({rmarks})", part, upsert={}, fix=_fit_repository)
         counts["repositories"] += len(part)
-        # The files' facts, never their text (the module's docstring); the list replaced whole.
+        # The files' facts, never their text (the module's docstring), in their own database on the
+        # external disk; the list replaced whole. None stays in the main one.
         cp.later(f"DELETE FROM file WHERE repo IN ({rmarks})", part)
-        counts["files"] += cp.put("file", f"repo IN ({rmarks})", part, how="INSERT OR REPLACE", skip=("text",))
+        cp.later(f"DELETE FROM file WHERE repo IN ({rmarks})", part, into=cp.fcon)
+        counts["files"] += cp.put("file", f"repo IN ({rmarks})", part, how="INSERT OR REPLACE", skip=("text",),
+                                  into=cp.fcon)
         for t in ("repo_tool", "repo_feature"):
             if cp.both(t) and "repo" in cp.common(t):
                 cp.later(f"DELETE FROM {_q(t)} WHERE repo IN ({rmarks})", part)
@@ -319,6 +396,21 @@ _GIT_COMMIT = re.compile(r"[0-9a-f]{40}")
 def _git_commit(row: dict[str, Any]) -> None:
     if row.get("kind") == "forge" and row.get("commit_id") and not _GIT_COMMIT.fullmatch(row["commit_id"].lower()):
         row["commit_id"] = ""
+
+
+def _fit_repository(row: dict[str, Any]) -> None:
+    """A repository's row as the main database keeps it: a commit a forge serves (`_git_commit`), and
+    of its file list (`files`, 75 MB for the first 6,139 papers) only the names at its root, where the
+    site looks for its README (`paperpage._readme`); every path is in the files' facts. A Zenodo
+    record keeps its whole list: the reader checks a file is in the record by it (`catalog.script_lots`)."""
+    _git_commit(row)
+    if row.get("files") and "zenodo" not in (row.get("host") or ""):
+        try:
+            names = json.loads(row["files"])
+        except ValueError:
+            return
+        if isinstance(names, list):
+            row["files"] = json.dumps([n for n in names if isinstance(n, str) and "/" not in n])
 
 
 def _add_missing(cp: _Copy, table: str) -> int:

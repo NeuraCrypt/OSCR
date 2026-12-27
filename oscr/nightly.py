@@ -16,7 +16,7 @@ import sqlite3
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -234,6 +234,13 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
         cycles.finish_cycle(cid, ok=False, detail=str(e))
         return SystemExit(f"{time.strftime('%Y-%m-%d %H:%M')} {e}")
 
+    from . import aiimport
+    ai_on = cfg.get("OSCR_AI_IMPORT", "1") != "0"
+
+    def ai_files() -> Any:
+        """The AI papers' files' facts read with the main database's files (oscr/aiimport.py)."""
+        return aiimport.files_attached(con, aiimport.files_database(cfg), report=say) if ai_on else nullcontext()
+
     if "export" in todo:
         try:
             with cycles.step(cid, "export"), limited("export", until):
@@ -241,16 +248,17 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
                     say(f"script lots: the {adopted} lots online are kept as they are, in {lots.lots}")
                 # The AI and computer science papers (phase 8, oscr/aiimport.py): copied from the AI
                 # harvester's database first. A failure costs them tonight's copy, never the export.
-                if cfg.get("OSCR_AI_IMPORT", "1") != "0":
-                    from . import aiimport
+                if ai_on:
                     try:
-                        aiimport.import_papers(con, aiimport.database(cfg), report=say)
+                        aiimport.import_papers(con, aiimport.database(cfg), files=aiimport.files_database(cfg), report=say)
                     except sqlite3.Error as e:
                         con.rollback()
                         say(f"AI papers: not copied tonight ({e})")
                 heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
                 every = _heavy_every(cfg)
-                say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")
+                # Their files' facts stay on the external disk: read from there, as one table with the others.
+                with ai_files():
+                    say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")
         except NightTooLong as e:
             raise too_long(e) from e
     # Nothing leaves when the catalogue is empty or shrank by half: every upload below replaces
@@ -315,8 +323,9 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
     def search() -> None:
         # The search's databases (docs/SEARCH.md): the day's changes, within the budget.
         from . import d1
-        say("search (D1): " + d1.command(con, "push", target="remote", budget=int(cfg.get("OSCR_D1_BUDGET", "80000")),
-                                           state_path=Path("data/d1/state.db"), folder=Path("data/d1/sql"), settings=cfg))
+        with ai_files():
+            say("search (D1): " + d1.command(con, "push", target="remote", budget=int(cfg.get("OSCR_D1_BUDGET", "80000")),
+                                               state_path=Path("data/d1/state.db"), folder=Path("data/d1/sql"), settings=cfg))
 
     def facts() -> None:
         # The sign-in's facts (docs/ACCOUNTS.md, docs/CONTRIBUTIONS.md): the day's changes.
