@@ -135,6 +135,21 @@ def test_whether_a_repository_answers_now(stock, url, asked, ok):
     assert seen == ([asked] if asked else [])
 
 
+@pytest.mark.parametrize(("slow", "ok"), [(journalspick.TRIES - 1, True), (journalspick.TRIES, False)])
+def test_a_slow_answer_is_no_absence(stock, slow, ok):
+    con, _, _ = stock
+    con.execute("INSERT INTO repository (repo, url, host, kind) VALUES ('r', 'https://zenodo.org/1', '', 'repo')")
+    left = [slow]
+
+    def answer(request):
+        left[0] -= 1
+        if left[0] >= 0:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200)
+    with httpx.Client(transport=httpx.MockTransport(answer)) as http:
+        assert journalspick.online("r", con, http) is ok
+
+
 def test_a_toolbox_several_papers_link_to_is_not_a_papers_own_code(stock, tmp_path):
     con, _, cache = stock
     _, _, repo = paper(con, cache, 2)

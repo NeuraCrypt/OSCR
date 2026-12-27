@@ -39,6 +39,7 @@ SCRIPTS = (2, 60)          # script files over the paper's code repositories
 MAX_LINES = 15_000         # lines of code over those files
 MIN_MATCHES = 2            # different settings the machine found with the same value in the paper and the code
 MIN_FACTS = 4
+TRIES = 3                  # times a repository's address is asked before it is said offline
 MAX_MISSING = 6            # settings of the paper with no code found: past it, the machine or the repository misses too much
 MAX_PAPERS_PER_REPO = 1    # the code of this paper only
 MAX_BYTES = 560_000        # the Worker keeps a dossier of at most 600,000 (editor.ts MAX_DOSSIER)
@@ -260,10 +261,14 @@ def online(repo: str, source: sqlite3.Connection, http: httpx.Client) -> bool:
         return False
     # An archive's address may be its DOI alone ("/10.5281/zenodo.1").
     url = f"https://doi.org{r['url']}" if r["url"].startswith("/10.") else r["url"]
-    try:
-        return http.get(url).status_code not in (404, 410)
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):  # no answer today: not given to a reviewer today
-        return False
+    for _ in range(TRIES):  # a forge or an archive can take its time: one slow answer is no absence
+        try:
+            return http.get(url).status_code not in (404, 410)
+        except httpx.TransportError:
+            continue
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            return False
+    return False  # no answer today: not given to a reviewer today
 
 
 def main(a) -> int:
@@ -272,7 +277,7 @@ def main(a) -> int:
     out = secondread.open_out(a.findings_db)
     source = findings.open_source(a.db)
     editors = frozenset(filter(None, (entities.orcid(x.strip()) for x in a.editors.split(","))))
-    http = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=30, follow_redirects=True)
+    http = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
     try:
         counts = pick(out, source, a.cache, a.out, size=a.size, since=a.since, editors=editors,
                       skip=frozenset(d.lower() for d in a.skip),

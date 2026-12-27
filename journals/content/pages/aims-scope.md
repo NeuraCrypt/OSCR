@@ -28,7 +28,7 @@ The journal never runs the authors' code. It reads the code as text. A review th
 
 ## Which papers the journal takes today
 
-The first reviews are on papers that use electroencephalography (EEG) or magnetoencephalography (MEG), because the machine knows the settings of these analyses best. The paper must already be published, or submitted by its authors as a PDF or a Word file. Its code must be in a public repository on GitHub, GitLab, Bitbucket or Codeberg.
+The first reviews are on papers that use electroencephalography (EEG) or magnetoencephalography (MEG), because the machine knows the settings of these analyses best. The paper must already be published, or submitted by its authors as a PDF or a Word file. Its code must be public, in a repository on GitHub, GitLab, Bitbucket or Codeberg. For a paper the editors choose, the code can also be in an archive such as OSF or Zenodo.
 
 A paper comes to the journal in one of two ways:
 
