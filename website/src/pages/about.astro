@@ -43,7 +43,7 @@ const toc = [
 ---
 <Info
   title="About"
-  description={`What ${SITE_NAME} is, how it finds and verifies the code behind neuroscience papers, why it is built this way, who runs it, and its history.`}
+  description={`What ${SITE_NAME} is, how it finds and verifies the code behind neuroscience, AI and computer science papers, why it is built this way, who runs it, and its history.`}
   group="about"
   path="/about/"
   toc={toc}
@@ -51,8 +51,8 @@ const toc = [
   <Fragment slot="lead">
     <img class="wordmark" src="/brand/logo-wordmark-600.png" width="600" height="174" alt={SITE_NAME} />
     <p class="lead">
-      {SITE_FULL_NAME} is a registry of the code that the authors of open-access neuroscience papers publish with their
-      work. A program finds the links to that code in each paper, visits each repository where it is hosted, records
+      {SITE_FULL_NAME} is a registry of the code that the authors of open-access neuroscience papers, and of AI and
+      computer science papers on arXiv, publish with their work. A program finds the links to that code in each paper, visits each repository where it is hosted, records
       the commit and the licence it found, and shows the code beside the paper. The site is free. Each page says what
       was checked and when, and links to the original repository.
       <a href="/help/verification/">How {SITE_NAME} finds and verifies the code</a> describes each step.
@@ -63,7 +63,8 @@ const toc = [
   <p>
     Many results in neuroscience papers depend on the code their authors wrote. We want a reader of a paper to be able
     to find that code, see whether it is still online, read it next to the methods, and cite both. {SITE_NAME} does
-    this for every open-access neuroscience paper it can read, and adds new papers every day.
+    this for every open-access neuroscience paper it can read, and, since 27 December 2026, for the AI and computer
+    science papers of arXiv, and adds new papers every day.
   </p>
   <p>
     We only list code that the paper itself links to. We say in words what was checked and when. We copy a script
@@ -265,7 +266,7 @@ const toc = [
   <div class="table-wrap">
     <table class="facts">
       <tbody>
-        <tr><th scope="row">Open-access neuroscience papers read (in scope)</th><td class="n">{number(f.articles)}</td></tr>
+        <tr><th scope="row">Open-access papers read (in scope: neuroscience, AI and computer science)</th><td class="n">{number(f.articles)}</td></tr>
         <tr><th scope="row">… of them research articles</th><td class="n">{number(f.research_articles)}</td></tr>
         <tr><th scope="row">Papers with a page: the authors' code, code on request or data only</th><td class="n">{number(withPage.length)}</td></tr>
         <tr><th scope="row">Papers with their authors' code</th><td class="n">{number(withCode.length)}</td></tr>
@@ -354,7 +355,8 @@ const toc = [
   <p>What {SITE_NAME} does not do, or does not do yet:</p>
   <ul>
     <li>Coverage: Only open-access papers whose full text Europe PMC holds, matched by its neuroscience
-      query; papers without a full text there are read from their metadata only. The harvest goes back in time month
+      query, and arXiv's papers in its AI and computer science categories; papers without a full text are read from
+      their metadata only. The code of the arXiv papers is not copied: it is shown from its source. The harvest goes back in time month
       by month: older years are still being read.</li>
     <li>Accuracy: Measured on 25 September 2026: 10 of 11 "authors' code" verdicts right on papers
       never seen while tuning; the text alone finds the authors' exact repository for 72% of the papers of an

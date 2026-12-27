@@ -250,7 +250,20 @@ export function paperPane(data: ReaderData, body: HTMLElement, status: HTMLEleme
     loaded();
   }
 
+  /** An arXiv paper (oscr/aiimport.py): its text is not on Europe PMC, and arXiv's pages cannot be read
+   *  by another site's script; the pane says so and links to it. */
+  function onArxiv(id: string) {
+    state = "failed";
+    status.className = "warning";
+    status.replaceChildren(
+      "The text of this arXiv paper is not shown here yet. Read it on ",
+      link(`https://arxiv.org/abs/${encodeURI(id)}`, "arXiv"),
+      "; the code is beside it.",
+    );
+  }
+
   async function fetchText() {
+    if (/^arxiv:/i.test(data.fulltextId)) return onArxiv(data.fulltextId.replace(/^arxiv:/i, ""));
     if (!data.fulltextId) return fail("Europe PMC has no full text for it");
     state = "loading";
     waiting("Loading the paper from Europe PMC…");

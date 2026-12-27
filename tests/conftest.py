@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from oscr import community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, watchdog
+from oscr import aiimport, community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, watchdog
 
 FORGE_MIGRATIONS = sorted((Path(__file__).resolve().parents[1] / "migrations" / "d1-forge").glob("[0-9][0-9][0-9][0-9]_*.sql"))
 
@@ -20,6 +20,14 @@ REAL_STATE = [cycles.DB, *(Path(__file__).resolve().parents[1] / p for p in (wat
 
 def state_fingerprint() -> list[tuple[int, int] | None]:
     return [(p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None for p in REAL_STATE]
+
+
+@pytest.fixture(autouse=True)
+def no_real_ai_database(monkeypatch, tmp_path):
+    """The nightly copies the AI harvester's papers from its database, their files' facts to the external
+    disk (oscr/aiimport.py): never in a test, which would copy the owner's real papers."""
+    monkeypatch.setattr(aiimport, "DEFAULT_HOME", str(tmp_path / "no-ai-harvester"))
+    monkeypatch.setattr(aiimport, "DEFAULT_HEAVY", str(tmp_path / "no-external-disk"))
 
 
 @pytest.fixture(autouse=True)

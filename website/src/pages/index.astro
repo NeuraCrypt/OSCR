@@ -24,7 +24,7 @@ const w = (n: number, one: string, many: string) => (n === 1 ? one : many);
 <Base breadcrumb={[{ text: "Catalogue" }]}>
   <h1>{SITE_TAGLINE}</h1>
   <p class="lead">
-    {SITE_NAME} lists the code that the authors of open-access neuroscience papers published with their work. A
+    {SITE_NAME} lists the code that the authors of open-access neuroscience papers, and of AI and computer science papers on arXiv, published with their work. A
     program reads each paper for links to that code, visits each repository where it is hosted, and records the commit
     it found and its licence. Each paper's page shows the code beside the paper in the Code&nbsp;↔&nbsp;Paper reader,
     which marks the lines of code that match each paragraph. The site is free and needs no account to read.
@@ -37,7 +37,7 @@ const w = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
   <p class="line">Catalogue of {generatedInWords(catalog.generated_at)}.</p>
   <dl class="figures" id="summary">
-    <div><dt>{number(f.articles)}</dt><dd>open-access neuroscience {w(f.articles, "paper", "papers")} read</dd></div>
+    <div><dt>{number(f.articles)}</dt><dd>open-access {w(f.articles, "paper", "papers")} read (neuroscience, AI and computer science)</dd></div>
     <div>
       <dt>{number(withCode.length)}</dt>
       <dd>

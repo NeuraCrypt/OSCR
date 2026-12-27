@@ -39,6 +39,9 @@ export type LotFileIn = {
   /** Its Software Heritage identifier, `swh:1:cnt:…` (oscr/catalog.py `content_swhid`), when the
    *  text kept is the file whose SHA-256 was verified. */
   swhid?: string;
+  /** A file the registry keeps no copy of by design (an AI paper's code, oscr/aiimport.py): shown
+   *  from where its authors published it, checked against `sha256`. */
+  from_source?: boolean;
 };
 export type RepoIn = {
   repo: string;
@@ -63,7 +66,7 @@ export type PairIn = {
   block?: string;
 };
 
-export type Why = "" | "license" | "binary" | "missing" | "withheld";
+export type Why = "" | "license" | "binary" | "missing" | "withheld" | "source";
 export type ReaderRepo = {
   repo: string;
   name: string;
@@ -180,6 +183,7 @@ function whyOf(published: boolean, f: LotFileIn): Why {
   if (!hasText(f) && /removal request/i.test(f.note)) return "withheld";
   if (!published) return "license";
   if (hasText(f)) return "";
+  if (f.from_source === true && typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256)) return "source";
   return /binary/i.test(f.note) ? "binary" : "missing";
 }
 
@@ -233,7 +237,7 @@ export function readerFiles(repos: RepoIn[]): { repos: ReaderRepo[]; files: Read
       const digest = typeof f.sha256 === "string" && /^[0-9a-f]{64}$/.test(f.sha256) ? f.sha256 : "";
       // OSCR has a copy iff the file has a text lot; the reader fetches its text from there by sha256.
       const copy = here && !!digest && !!f.text_lot;
-      const held = why === "license" && !!digest;               // a legacy "shown from the source" file
+      const held = (why === "license" || why === "source") && !!digest; // shown from the source, checked
       files.push({
         repo: i,
         path: f.path,
@@ -326,6 +330,11 @@ export function whyNotShown(
 ): string {
   if (failure) return `This file could not be loaded here (${failure}).`;
   if (f.why === "withheld") return "This file is not shown here: it was withheld at a removal request.";
+  if (f.why === "source") {
+    return r.source?.via
+      ? "The registry keeps no copy of the code of the AI and computer science papers. Your browser shows this file from where its authors published it, at the commit the registry verified, with JavaScript."
+      : `The registry keeps no copy of the code of the AI and computer science papers, and your browser cannot show this file from its source either${r.source ? `: ${cannotWords(r.source.why ?? "")}` : ""}.`;
+  }
   if (f.why === "license" && f.sha256 && r.source?.via) {
     return r.license
       ? `The registry keeps no copy of this file: the license of its repository (${r.license}) is not one it has verified to allow it. Your browser shows it from its source, with JavaScript.`

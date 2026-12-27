@@ -29,6 +29,8 @@ const doiUrl = `https://doi.org/${a.doi}`;
 // The full text the pairs were computed on: the reader must number the same paragraphs.
 const textId = alignment?.fulltext_id || a.fulltext_id || a.pmcid || "";
 const epmcUrl = europePmcUrl({ ...a, fulltext_id: textId });
+// An arXiv paper (oscr/aiimport.py): its text is on arXiv, not on Europe PMC.
+const arxivId = /^arxiv:/i.test(textId) ? textId.replace(/^arxiv:/i, "") : "";
 
 const { repos, files, texts } = readerFiles(
   a.code.map((r) => ({ repo: r.repo, url: r.url, name: shortName(r), license: r.license, state: r.state, lot: lot2(r.lot), entry: lotEntry(r) })),
@@ -147,10 +149,16 @@ const json = JSON.stringify(data).replace(/</g, "\\u003c");
     <section class="pane paper-pane" id="paper-pane" aria-labelledby="paper-title">
       <header>
         <h3 id="paper-title">Paper</h3>
-        <p>
-          Loaded from <span id="paper-source">Europe PMC</span> by your browser; {SITE_NAME} does not store it: <a href={doiUrl}>doi.org</a> ·{" "}
-          <a href={epmcUrl}>Europe PMC</a>
-        </p>
+        {arxivId ? (
+          <p>
+            An arXiv paper: <a href={`https://arxiv.org/abs/${arxivId}`}>arXiv</a> · <a href={doiUrl}>doi.org</a>
+          </p>
+        ) : (
+          <p>
+            Loaded from <span id="paper-source">Europe PMC</span> by your browser; {SITE_NAME} does not store it: <a href={doiUrl}>doi.org</a> ·{" "}
+            <a href={epmcUrl}>Europe PMC</a>
+          </p>
+        )}
       </header>
       <div class="pane-body" id="paper" tabindex="0">
         <p id="paper-status" role="status">The paper is loaded when this pane is shown.</p>

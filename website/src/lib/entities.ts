@@ -143,6 +143,7 @@ const FACET_LABELS: Record<string, string> = {
   organism: "Organism",
   population: "Population",
   subfield: "Subfield",
+  arxiv_area: "arXiv category",
 };
 export const facetLabel = (facet: string) =>
   FACET_LABELS[facet] ?? facet.charAt(0).toUpperCase() + facet.slice(1).replace(/[_-]+/g, " ");

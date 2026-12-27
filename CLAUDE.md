@@ -43,13 +43,46 @@
   beforehand on a sample the owner labels by hand. **The model uses the GPU only between
   01:00 and 07:00.**
 - **Scope**: harvest broadly, filter by classification. Off-topic papers stay on the Mac,
-  out of the site and out of the statistics.
+  out of the site and out of the statistics. Since 2026-12-27 the AI and computer science papers of
+  the AI harvester are in scope too (below, "AI and computer science papers").
 - **Address**: the free `workers.dev` address while building; a domain before the public
   launch.
 - **Hosting**: Cloudflare Workers (the site as static assets, the dynamic routes as the
   Worker's code), not Pages. Site: https://openscicode.org (the custom domain since 2026-09-29;
   https://oscr.yannbellec-b.workers.dev still answers)
 - **OpenAlex**: the owner creates the key; it goes in the keychain.
+
+## AI and computer science papers (phase 8, 2026-12-27)
+
+The owner opened the site to the AI harvester's papers (`oscr arxiv run`, on its own branch,
+its own database `OSCR_CS_HOME`/oscr_cs.db, `data/cs/` by default; plan
+`docs/AI_HARVESTER.md`). Every night, just before the export, `oscr/aiimport.py` copies them into the
+main database (`OSCR_AI_IMPORT=0` stops it), so the whole publication handles them unchanged:
+
+- **Copied**: the paper (`source = 'arxiv'`) and its rows, its repositories (their file list cut to
+  the root's names, a Zenodo record's kept whole). Their FILES' FACTS (path, language, size, lines,
+  digest) go to their own database on the external disk (`aiimport.files_database`, `site_files.db`
+  in `OSCR_CS_HEAVY`, `OSCR_AI_FILES`), **never into the main database**: only the external disk
+  grows (the owner's rule of 2026-11-07); the export and the search push read them through
+  `aiimport.files_attached` (a temporary view `file` over both; unplugged, the AI papers show without
+  their files). **Never the files' text** (about 0.5 GB a day). The reader shows those files from their source, checked against their digest
+  (`catalog.script_lots` `from_source`, `src/lib/reader.ts` why `source`). Never copied: the contacts,
+  the AI harvester's own tables.
+- **In scope by the owner**: each copied paper gets an `on_topic` row of method `owner`; its arXiv
+  categories are the facet `arxiv_area`, shown as "arXiv category" on `/browse/`.
+- **A neuroscience paper wins** (the same id, or a paper whose `preprint_id` is the arXiv paper); a
+  removal (`withdrawn`), a person's correction (`link_edit`) and the owner's labels outlive each copy.
+- **The neuroscience harvester leaves them alone**: no re-verification (`harvest.reverify`), no
+  enrichment (`enrich.openalex_pending`, `enrich.backfill`); the AI harvester does both in its
+  own database and the next copy brings them.
+- Reads first, then one short write per batch: the neuroscience harvester never waits long.
+
+**The external disk is written once a night** (the owner's rule, 2026-12-04, again on 2026-12-27: it never
+works without a pause). The harvesters work all day on the internal disk only (`data/oscr.db`,
+`data/cs/`, `data/cache/`, never a link to the external disk); what is heavy goes there once, during the
+nightly publication: the caches' answers older than 3 days (`oscr/coldcache.py`, at the export's start),
+the AI papers' script texts and a checked copy of their database (`oscr/cstransfer.py`, on the AI
+harvester's branch), their files' facts (`site_files.db`).
 
 ## DOIs and Zenodo
 

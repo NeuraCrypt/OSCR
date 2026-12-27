@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import os
 import signal
+import sqlite3
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset":
 STEP_LIMIT_S = 3600
 #: A resumption with less time than this before the night's end does not start: the 04:17 run is near.
 MIN_START_S = 20 * 60
+#: The harvester's old cache answers leave for the external disk at the export's start, this long at most.
+COLD_CACHE_S = 15 * 60
 
 
 class NightTooLong(Exception):
@@ -144,6 +147,19 @@ def _heavy_every(cfg: dict[str, str]) -> float:
     return max(days, 0.0)
 
 
+def _old_cache(client: Any, heavy: Path | None, say: Callable[[str], None]) -> None:
+    """The harvester's cache is on the internal disk; its old answers go to the external one here, once a
+    night, with the publication's own work on that disk (oscr/coldcache.py). Never a reason to stop."""
+    from . import coldcache
+    cache = getattr(client, "cache", None)
+    if heavy is None or cache is None or Path(cache.folder).is_symlink():
+        return
+    try:
+        say(str(coldcache.move_old(Path(cache.folder), heavy.parent / "cache", deadline=time.time() + COLD_CACHE_S)))
+    except OSError as e:
+        say(f"cache: not moved tonight ({e})")
+
+
 def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, cloudflare: str,
         resume: bool = False) -> int:
     def say(message: str) -> None:
@@ -233,14 +249,32 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
         cycles.finish_cycle(cid, ok=False, detail=str(e))
         return SystemExit(f"{time.strftime('%Y-%m-%d %H:%M')} {e}")
 
+    from . import aiimport
+    ai_on = cfg.get("OSCR_AI_IMPORT", "1") != "0"
+
+    def ai_files() -> Any:
+        """The AI papers' files' facts read with the main database's files (oscr/aiimport.py)."""
+        return aiimport.files_attached(con, aiimport.files_database(cfg), report=say) if ai_on else nullcontext()
+
     if "export" in todo:
         try:
             with cycles.step(cid, "export"), limited("export", until):
                 if (adopted := lots.adopt(publish.WEBSITE / "public" / "scripts")):
                     say(f"script lots: the {adopted} lots online are kept as they are, in {lots.lots}")
                 heavy = scriptlots.heavy_folder(publish.WEBSITE, cfg)
+                _old_cache(client, heavy, say)
+                # The AI and computer science papers (phase 8, oscr/aiimport.py): copied from the AI
+                # harvester's database first. A failure costs them tonight's copy, never the export.
+                if ai_on:
+                    try:
+                        aiimport.import_papers(con, aiimport.database(cfg), files=aiimport.files_database(cfg), report=say)
+                    except sqlite3.Error as e:
+                        con.rollback()
+                        say(f"AI papers: not copied tonight ({e})")
                 every = _heavy_every(cfg)
-                say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")
+                # Their files' facts stay on the external disk: read from there, as one table with the others.
+                with ai_files():
+                    say(f"public catalogue → {catalog.generate(con, out, public=True, lots=lots, heavy=heavy, heavy_every=every)}")
         except NightTooLong as e:
             raise too_long(e) from e
     # Nothing leaves when the catalogue is empty or shrank by half: every upload below replaces
@@ -305,8 +339,9 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
     def search() -> None:
         # The search's databases (docs/SEARCH.md): the day's changes, within the budget.
         from . import d1
-        say("search (D1): " + d1.command(con, "push", target="remote", budget=int(cfg.get("OSCR_D1_BUDGET", "80000")),
-                                           state_path=Path("data/d1/state.db"), folder=Path("data/d1/sql"), settings=cfg))
+        with ai_files():
+            say("search (D1): " + d1.command(con, "push", target="remote", budget=int(cfg.get("OSCR_D1_BUDGET", "80000")),
+                                               state_path=Path("data/d1/state.db"), folder=Path("data/d1/sql"), settings=cfg))
 
     def facts() -> None:
         # The sign-in's facts (docs/ACCOUNTS.md, docs/CONTRIBUTIONS.md): the day's changes.
