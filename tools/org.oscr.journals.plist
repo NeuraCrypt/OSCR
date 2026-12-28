@@ -6,9 +6,10 @@
   publication starts at 04:17). Runs from the journals' worktree (@ROOT@), reads the main
   checkout's database read-only (@MAIN@), writes only @REVIEW@/findings.db, on the internal disk
   (org.oscr.journals-intake copies it to the external one once a night, during the publication).
-  A paper's text older than the harvester's cache keeps on the internal disk (oscr/coldcache.py) is read
-  from @COLD@, on the external one, all of them in one go at the start.
-  Template: @ROOT@, @MAIN@, @REVIEW@, @COLD@ and @LOGS@ are replaced at install.
+  What left the internal disk is read from the external one, all of it in one go at the start: a paper's
+  text older than the harvester's cache keeps (@COLD@, oscr/coldcache.py), a script's text (@TEXTS@,
+  oscr/textarchive.py).
+  Template: @ROOT@, @MAIN@, @REVIEW@, @COLD@, @TEXTS@ and @LOGS@ are replaced at install.
 -->
 <plist version="1.0">
 <dict>
@@ -50,6 +51,8 @@
     <string>@REVIEW@</string>
     <key>OSCR_COLD_CACHE</key>
     <string>@COLD@</string>
+    <key>OSCR_TEXT_ARCHIVE</key>
+    <string>@TEXTS@</string>
   </dict>
   <key>StandardOutPath</key>
   <string>@LOGS@/journals.log</string>

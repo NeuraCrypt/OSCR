@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from oscr import classify, findings, secondread, watchdog
-from tests.test_findings import harvest  # noqa: F401  (the fixture: a throwaway harvest with one EEG paper)
+from tests.test_findings import archive_texts, harvest  # noqa: F401  (the fixture: a throwaway harvest with one EEG paper)
 
 ROWS = [(1, "import mne"), (2, "raw.filter(1., 40.)"), (3, "epochs = mne.Epochs(raw, events, tmin=-0.2, tmax=0.8)")]
 PARA = "EEG was band-pass filtered between 0.1 and 40 Hz with an FIR filter."
@@ -100,7 +100,8 @@ def test_the_model_waits_for_its_window_and_for_the_nightly(tmp_path):
 
 
 class FakeOllama:
-    def __init__(self, content: str) -> None:
+    def __init__(self, content: str, load_status: int = 200) -> None:
+        self.load_status = load_status
         self.seen: list[dict] = []
         self.unloaded = False
 
@@ -109,6 +110,8 @@ class FakeOllama:
             if body.get("keep_alive") == 0:
                 self.unloaded = True
                 return httpx.Response(200, json={})
+            if not body["messages"]:  # the model loaded, before its first question
+                return httpx.Response(self.load_status, json={})
             self.seen.append(body)
             return httpx.Response(200, json={"message": {"content": content}})
 
@@ -227,3 +230,25 @@ def test_a_model_that_refuses_the_reasoning_setting_is_asked_again_without():
     assert "think" in bodies[0] and "think" not in bodies[1]
     client.ask("qwen3.6:27b", "q")
     assert "think" not in bodies[2]
+
+
+def test_a_busy_server_is_asked_once_and_nothing_is_read_for_it(reviewed, monkeypatch):
+    out, src, cache = reviewed
+    monkeypatch.setattr(findings, "code_files", lambda *_: pytest.fail("the external disk was read for nothing"))
+    fake, said = FakeOllama(answer(), load_status=503), []
+    assert secondread.run(out, src, cache, fake.client, now=True, report=said.append) == {"no_model": 1}
+    assert fake.seen == [] and "busy with other programs" in said[0]
+    assert out.execute("SELECT COUNT(*) FROM second_read").fetchone()[0] == 0
+
+
+def test_the_archived_code_is_read_and_a_missing_archive_leaves_the_finding(reviewed, harvest, tmp_path, monkeypatch):  # noqa: F811
+    out, src, cache = reviewed
+    root = tmp_path / "external" / "archive" / "texts"
+    archive_texts(harvest[0], root)
+    monkeypatch.setenv("OSCR_TEXT_ARCHIVE", str(tmp_path / "unplugged"))
+    fake = FakeOllama(answer(code_value="1.", code_line=2))
+    assert "code_unavailable" in secondread.run(out, src, cache, fake.client, now=True, report=lambda m: None)
+    assert fake.seen == [] and out.execute("SELECT COUNT(*) FROM second_read").fetchone()[0] == 0
+    monkeypatch.setenv("OSCR_TEXT_ARCHIVE", str(root))
+    assert secondread.run(out, src, cache, fake.client, now=True, report=lambda m: None)["different"] == len(fake.seen) > 0
+    assert "    2| raw.filter(1., 40.)" in fake.seen[0]["messages"][1]["content"]

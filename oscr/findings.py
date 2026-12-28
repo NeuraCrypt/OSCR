@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import align
+from .textarchive import Unavailable
 
 METHOD = "rules-v1"
 
@@ -940,21 +941,29 @@ def _has_table(con: sqlite3.Connection, table: str) -> bool:
     return con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
 
 
-def code_files(con: sqlite3.Connection, article_id: str) -> list[dict]:
-    """The paper's script files, as the alignment read them. Where the scripts' text archive exists
-    (texts moved to the external disk), its SQL function reads them back."""
-    text = "f.text"
-    if _has_column(con, "file", "archived"):
-        try:
-            from . import textarchive  # type: ignore[attr-defined]
-            textarchive.register(con)
-            text = "file_text(f.text, f.archived)"
-        except (ImportError, AttributeError):
-            pass
-    return [dict(r) for r in con.execute(
-        f"SELECT DISTINCT f.repo, f.path, f.language, {text} AS text FROM file f JOIN link l ON l.repo = f.repo "
-        "WHERE l.article_id = ? AND l.role = 'code' AND f.kind = 'script' AND " + text + " IS NOT NULL",
-        (article_id,))]
+def _archive():
+    """The reader of the texts that left the database for the external disk (oscr/textarchive.py). Its
+    folder: `OSCR_TEXT_ARCHIVE` in the environment, otherwise the one the nightly publication writes."""
+    from . import textarchive
+    from .cli import settings
+    chosen = os.environ.get("OSCR_TEXT_ARCHIVE", "")
+    return textarchive.reader(textarchive.default_root(settings() | ({"OSCR_TEXT_ARCHIVE": chosen} if chosen else {})))
+
+
+def code_files(con: sqlite3.Connection, article_id: str, only: set[tuple[str, str]] | None = None) -> list[dict]:
+    """The paper's script files, as the alignment read them; `only` these (repository, path). A text that
+    left the database is read from the archive; one that cannot be read there raises
+    `textarchive.Unavailable`: a paper is never judged as if its code did not exist."""
+    archived = "f.archived" if _has_column(con, "file", "archived") else "''"
+    files = []
+    for r in con.execute(
+            f"SELECT DISTINCT f.repo, f.path, f.language, f.text, {archived} AS archived FROM file f "
+            "JOIN link l ON l.repo = f.repo WHERE l.article_id = ? AND l.role = 'code' AND f.kind = 'script' "
+            f"AND (f.text IS NOT NULL OR {archived} != '')", (article_id,)):
+        if only is None or (r["repo"], r["path"]) in only:
+            files.append({"repo": r["repo"], "path": r["path"], "language": r["language"],
+                          "text": r["text"] if r["text"] is not None else _archive().get(r["archived"])})
+    return files
 
 
 def cached_fulltext(cache: Path | str, article: sqlite3.Row) -> str | None:
@@ -995,7 +1004,8 @@ def run(source: sqlite3.Connection, out: sqlite3.Connection, cache: Path | str, 
         dois: list[str] | None = None, limit: int = 0, redo: bool = False,
         report: Callable[[str], None] = print) -> dict[str, int]:
     """Review the candidate papers; returns counts by status and by verdict."""
-    done = set() if redo else {r[0] for r in out.execute("SELECT article_id FROM reviewed WHERE method = ?", (METHOD,))}
+    done = set() if redo else {r[0] for r in out.execute(
+        "SELECT article_id FROM reviewed WHERE method = ? AND status = 'reviewed'", (METHOD,))}  # a text missing one night is looked for again
     tally: dict[str, int] = defaultdict(int)
     rows = candidates(source, modalities, dois or [], limit, done)
     for n, a in enumerate(rows, 1):
@@ -1007,7 +1017,14 @@ def run(source: sqlite3.Connection, out: sqlite3.Connection, cache: Path | str, 
         pairs = [dict(r) for r in source.execute(
             "SELECT pair, paragraph, repo, path, start_line, end_line FROM alignment WHERE article_id = ? ORDER BY pair",
             (a["id"],))]
-        found = review(align.paper_paragraphs(xml), code_files(source, a["id"]), pairs)
+        try:
+            code = code_files(source, a["id"])
+        except Unavailable as e:
+            # Not saved: the paper is reviewed the next night.
+            tally["code_unavailable"] += 1
+            report(f"{a['doi']}: left for the next night ({e})")
+            continue
+        found = review(align.paper_paragraphs(xml), code, pairs)
         save(out, a["id"], a["doi"], "reviewed", found)
         tally["reviewed"] += 1
         for f in found:

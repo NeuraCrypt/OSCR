@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from oscr import align, db, findings
+from oscr import align, db, findings, textarchive
 from oscr.findings import _code_params, _File, _paper_params, same
 from oscr.net import Cache, Response
 from oscr.sources import europepmc
@@ -336,3 +336,34 @@ def test_an_old_text_is_read_from_the_external_disk_only_when_it_is_not_here(har
     monkeypatch.setenv("OSCR_COLD_CACHE", str(tmp_path / "unplugged"))
     assert findings.run(findings.open_source(path), out, cache, modalities=[], redo=True)["reviewed"] == 1
     assert not (tmp_path / "unplugged").exists()
+
+
+def archive_texts(path, root):
+    """The scripts' texts leave the harvester's database for the archive, as the nightly moves them."""
+    con = db.open_db(path)
+    textarchive.ensure_schema(con)
+    con.execute("UPDATE file SET fetched_at = 1.0")
+    con.commit()
+    assert textarchive.run(con, root).rows > 0
+    assert con.execute("SELECT COUNT(*) FROM file WHERE text IS NOT NULL").fetchone()[0] == 0
+    con.close()
+
+
+def test_the_code_that_left_the_database_gives_the_same_findings(harvest, tmp_path, monkeypatch):
+    path, cache = harvest
+    src = findings.open_source(path)
+    said = "SELECT scope, kind, verdict, paper_value, code_value, path, line FROM finding ORDER BY id"
+    before = findings.open_out(tmp_path / "before.db")
+    findings.run(src, before, cache, modalities=[])
+    src.close()
+    root = tmp_path / "external" / "archive" / "texts"
+    archive_texts(path, root)
+    src, after = findings.open_source(path), findings.open_out(tmp_path / "after.db")
+    # The disk unplugged: the paper waits, it is never written as a paper without code.
+    monkeypatch.setenv("OSCR_TEXT_ARCHIVE", str(tmp_path / "unplugged"))
+    assert findings.run(src, after, cache, modalities=[]) == {"code_unavailable": 1}
+    assert after.execute("SELECT COUNT(*) FROM reviewed").fetchone()[0] == 0
+    monkeypatch.setenv("OSCR_TEXT_ARCHIVE", str(root))
+    assert findings.run(src, after, cache, modalities=[])["reviewed"] == 1
+    rows = [tuple(r) for r in after.execute(said)]
+    assert rows and rows == [tuple(r) for r in before.execute(said)]
