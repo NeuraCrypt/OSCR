@@ -10,6 +10,11 @@
   Template: tools/install_mac.sh replaces @ROOT@ and @LOGS@.
 
   If the Mac sleeps at 04:17, launchd starts it on wake-up.
+
+  Standard, not Background: macOS throttles the disk and the network of a background task. On
+  2026-12-28, while other programs used the external disk, the site build read its script lots at
+  about 0.5 MB/s and passed its 3 hours; the same lots took 63 seconds at normal priority. Its
+  processor share stays low (Nice 15).
 -->
 <plist version="1.0">
 <dict>
@@ -35,11 +40,7 @@
   </dict>
 
   <key>ProcessType</key>
-  <string>Background</string>
-  <key>LowPriorityIO</key>
-  <true/>
-  <key>LowPriorityBackgroundIO</key>
-  <true/>
+  <string>Standard</string>
   <key>Nice</key>
   <integer>15</integer>
 

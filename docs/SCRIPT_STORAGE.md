@@ -288,7 +288,7 @@ have filled, is not touched.
 
 **The uplink.** Measured on 2026-09-26: the first Cloudflare deployment sent 143 MB in 159 s,
 ~0.9 MB/s. A task at launchd's background priority is throttled by macOS: the nightly Hugging
-Face upload measured ~25 KB/s.
+Face upload measured ~25 KB/s. Since 2026-12-28 the nightly runs at launchd's standard priority.
 - During the backfill: ~100 MB of new blocks a day, ~70 MB of them public. That is 1–2
   minutes of upload at normal priority, or ~45 minutes at background priority.
 - Afterwards: a few MB a day.
