@@ -240,6 +240,10 @@ own application is on ORCID's sandbox, where real iDs do not exist.
   `sample.csv`, `submissions/`). Once a night, while the nightly publication holds its lock, `oscr journals
   intake` copies what changed there to `OSCR-heavy/review`; two days without a publication, it copies
   anyway. The dossiers of `oscr journals pick` stay on the external disk: they are only read by hand.
+  The scripts' texts that left the harvester's database are read from the archive there (`oscr/textarchive.py`,
+  the same file as on main); a paper whose code cannot be read waits for the next night, it is never written
+  as a paper without code. The local model is asked once before anything is read for it: when other programs
+  keep it busy, the external disk stays at rest.
 - **Emails to the authors who submit**, and to them only (`journals/worker/mail.ts`): received, findings
   ready, report published (or closed, with the reason). Through Resend's API (free plan: 3,000 a month, 100 a
   day): the secret `RESEND_API_KEY` and the var `MAIL_FROM`. Cloudflare's own Email Service sends only to

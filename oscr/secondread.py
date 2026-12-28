@@ -40,7 +40,7 @@ from pathlib import Path
 
 import httpx
 
-from . import align, classify, findings
+from . import align, classify, findings, textarchive
 
 PROMPT_VERSION = "second-read-v1"
 OLLAMA = "http://127.0.0.1:11434"
@@ -48,6 +48,8 @@ DEFAULT_MODEL = "qwen3.6:27b"
 EXCERPT_LINES = 20  # lines shown on each side of the rule's line
 PARAGRAPH_CHARS = 1500
 REQUEST_TIMEOUT = 180.0
+#: The model read from the disk into memory, before its first question.
+LOAD_TIMEOUT = 300.0
 MIN_SECONDS = 120  # no new question this close to the window's end
 #: The reasoning setting of the models that think before answering, by name prefix (None: not sent).
 THINK: dict[str, object] = {"gpt-oss": "medium", "qwen3": False, "deepseek-r1": False, "qwq": False}
@@ -155,6 +157,18 @@ class Ollama:
             r = self.http.post(f"{self.url}/api/chat", json=body, timeout=timeout)
         r.raise_for_status()
         return (r.json().get("message") or {}).get("content", "")
+
+    def refuses(self, model: str) -> str:
+        """Load the model; why it cannot be asked now (empty: it can). Another program of the Mac may keep
+        the server busy all night: it is asked once, before anything is read for it."""
+        try:
+            self.http.post(f"{self.url}/api/chat", json={"model": model, "messages": [], "keep_alive": "10m"},
+                           timeout=LOAD_TIMEOUT).raise_for_status()
+        except httpx.HTTPStatusError as e:
+            return f"HTTP {e.response.status_code}" + (", busy with other programs" if e.response.status_code == 503 else "")
+        except httpx.HTTPError as e:
+            return type(e).__name__
+        return ""
 
     def unload(self, model: str) -> None:
         try:
@@ -317,10 +331,22 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
         report(f"not now: {why}")
         return {"not_now": 1}
     todo = pending(out, model, limit, first, only_first)
-    # Every paper's text first, in one go: some may be on the external disk (findings.cached_fulltext), which
-    # must not be asked for one more file at each finding, for hours.
-    texts = {art: _paragraphs(source, cache, art) for art in dict.fromkeys(f["article_id"] for f in todo)}
+    if todo and (why := client.refuses(model)):
+        report(f"{model} does not answer ({why}): nothing read, {len(todo)} findings wait")
+        return {"no_model": 1}
+    # Every paper's text and code first, in one go: some are on the external disk (findings.cached_fulltext,
+    # oscr/textarchive.py), which must not be asked for one more file at each finding, for hours.
+    wanted: dict[str, set[tuple[str, str]]] = {}
+    for f in todo:
+        wanted.setdefault(f["article_id"], set()).add((f["repo"], f["path"]))
+    texts: dict[str, list[align.Paragraph] | None] = {}
     files: dict[str, dict[tuple[str, str], str]] = {}
+    for art, only in wanted.items():
+        try:
+            files[art] = {(d["repo"], d["path"]): d["text"] for d in findings.code_files(source, art, only)}
+            texts[art] = _paragraphs(source, cache, art)
+        except textarchive.Unavailable as e:
+            report(f"  article {art}: left for another night ({e})")
     try:
         for n, f in enumerate(todo, 1):
             ok, why = may_run(nightly_lock, now)
@@ -330,7 +356,8 @@ def run(out: sqlite3.Connection, source: sqlite3.Connection, cache: Path | str, 
                 break
             art = f["article_id"]
             if art not in files:
-                files[art] = {(d["repo"], d["path"]): d["text"] for d in findings.code_files(source, art)}
+                tally["code_unavailable"] = tally.get("code_unavailable", 0) + 1
+                continue
             paras = {p.index: p.text for p in texts[art] or []}
             code = files[art].get((f["repo"], f["path"]))
             if f["paragraph"] not in paras or not code:
