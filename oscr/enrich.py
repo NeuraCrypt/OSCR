@@ -273,7 +273,8 @@ def repository_facts(con: sqlite3.Connection, repo: str, now: float | None = Non
     if seen and (r["verified_at"] or 0) <= seen["computed_at"]:
         return False
     paths = json.loads(r["files"] or "[]")
-    stored = con.execute("SELECT path, language, text FROM file WHERE repo = ? AND text IS NOT NULL", (repo,)).fetchall()
+    stored = con.execute("SELECT path, language, text, archived FROM file WHERE repo = ? "
+                         "AND (text IS NOT NULL OR archived != '')", (repo,)).fetchall()
     if not paths:
         paths = [s["path"] for s in stored]
     f = repofeatures.features(paths)
@@ -284,7 +285,12 @@ def repository_facts(con: sqlite3.Connection, repo: str, now: float | None = Non
                  int(bool(f.get("has_license_file"))), json.dumps(f.get("env_files", [])),
                  int(bool(f.get("has_tests"))), int(bool(f.get("has_ci"))), int(bool(f.get("has_docs"))),
                  f.get("data_like"), now))
-    tools = repofeatures.detect_tools([(s["path"], s["language"] or "", s["text"]) for s in stored])
+    if seen and any(s["archived"] for s in stored):
+        # Its texts left for the external disk, unchanged since its tools were found: they still hold, and
+        # that disk is not read during the day (oscr/textarchive.py).
+        return True
+    tools = repofeatures.detect_tools([(s["path"], s["language"] or "", con.execute(
+        "SELECT file_text(?, ?)", (s["text"], s["archived"])).fetchone()[0]) for s in stored])
     con.execute("DELETE FROM repo_tool WHERE repo = ?", (repo,))
     con.executemany("INSERT OR REPLACE INTO repo_tool (repo, tool_id, evidence, via, examples) VALUES (?,?,?,?,?)",
                     [(repo, t["tool"], t.get("evidence", 0), t.get("via", ""), json.dumps(t.get("examples", [])))

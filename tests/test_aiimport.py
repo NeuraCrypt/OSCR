@@ -181,3 +181,18 @@ def test_a_repository_keeps_only_its_root_names_but_a_zenodo_record_its_whole_li
     row = {"kind": "archive", "host": "zenodo.org", "commit_id": "", "files": '["data/x.py"]'}
     aiimport._fit_repository(row)
     assert row["files"] == '["data/x.py"]'
+
+
+def test_a_paper_already_copied_is_not_taken_for_a_neuroscience_paper(tmp_path):
+    """Its own row names its arXiv preprint: until 2026-12-28 the second night found itself there and
+    never brought its changes."""
+    ai, _ = _ai_world(tmp_path / "ai.db")
+    ai.execute("UPDATE article SET preprint_id = 'arxiv:2612.00001'")
+    ai.commit()
+    main = db.open_db(tmp_path / "main.db")
+    aiimport.import_papers(main, tmp_path / "ai.db", report=lambda m: None)
+    ai.execute("UPDATE article SET title = 'A better model', updated_at = ?", (time.time() + 10,))
+    ai.commit()
+    counts = aiimport.import_papers(main, tmp_path / "ai.db", report=lambda m: None)
+    assert counts["papers"] == 1 and counts["skipped_known"] == 0
+    assert main.execute("SELECT title FROM article").fetchone()[0] == "A better model"

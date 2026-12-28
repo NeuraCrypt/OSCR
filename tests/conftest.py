@@ -8,7 +8,19 @@ from pathlib import Path
 
 import pytest
 
-from oscr import aiimport, community, cycles, net, nightly, preflight, reconcile, retry, scriptlots, watchdog
+from oscr import (
+    aiimport,
+    community,
+    cycles,
+    net,
+    nightly,
+    preflight,
+    reconcile,
+    retry,
+    scriptlots,
+    textarchive,
+    watchdog,
+)
 
 FORGE_MIGRATIONS = sorted((Path(__file__).resolve().parents[1] / "migrations" / "d1-forge").glob("[0-9][0-9][0-9][0-9]_*.sql"))
 
@@ -28,6 +40,13 @@ def no_real_ai_database(monkeypatch, tmp_path):
     disk (oscr/aiimport.py): never in a test, which would copy the owner's real papers."""
     monkeypatch.setattr(aiimport, "DEFAULT_HOME", str(tmp_path / "no-ai-harvester"))
     monkeypatch.setattr(aiimport, "DEFAULT_HEAVY", str(tmp_path / "no-external-disk"))
+
+
+def no_real_text_archive(monkeypatch):
+    """No test finds the Mac's external disk through website/public: the text archive and the double
+    copy have nowhere to go unless the test gives them a folder of its own."""
+    monkeypatch.setattr(textarchive, "default_root", lambda cfg=None, website=None: None)
+    monkeypatch.setattr(textarchive, "_root_from_settings", lambda: None)
 
 
 @pytest.fixture(autouse=True)
