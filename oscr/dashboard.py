@@ -35,6 +35,8 @@ MAX_PER_PAGE = 500
 def _read_only(db_path: Path) -> sqlite3.Connection:
     """A READ-ONLY connection: the harvester may write at the same time."""
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
+    from . import textarchive
+    textarchive.register(con)
     con.row_factory = sqlite3.Row
     return con
 
@@ -94,7 +96,7 @@ def scripts(con: sqlite3.Connection, article_id: str) -> dict[str, Any]:
         files = [{"path": f["path"], "language": f["language"], "lines": f["lines"], "kind": f["kind"],
                   "readable": bool(f["text"]), "note": f["note"],
                   "source_url": file_url(d, f["path"]) if f["kind"] != "note" else ""}
-                 for f in con.execute("SELECT path, language, lines, kind, note, text IS NOT NULL AS text "
+                 for f in con.execute("SELECT path, language, lines, kind, note, (text IS NOT NULL OR archived != '') AS text "
                                       "FROM file WHERE repo = ? ORDER BY kind DESC, path", (d["repo"],))]
         repos.append({"repo": d["repo"], "url": d["url"], "license": d["license"],
                       "commit": d["commit_id"], "files": files})
@@ -102,7 +104,8 @@ def scripts(con: sqlite3.Connection, article_id: str) -> dict[str, Any]:
 
 
 def file(con: sqlite3.Connection, repo: str, path: str) -> dict[str, Any] | None:
-    f = con.execute("SELECT * FROM file WHERE repo = ? AND path = ?", (repo, path)).fetchone()
+    f = con.execute("SELECT path, language, lines, note, truncated, file_text(text, archived) AS text FROM file "
+                    "WHERE repo = ? AND path = ?", (repo, path)).fetchone()
     d = con.execute("SELECT * FROM repository WHERE repo = ?", (repo,)).fetchone()
     if f is None or d is None:
         return None

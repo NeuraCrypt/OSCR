@@ -29,7 +29,12 @@ from . import catalog, cycles, preflight, watchdog
 NIGHT_MARGIN_S = 30 * 60
 #: Each step's own limit, in seconds (the longest seen on 2026-11-06: export 5 h, deploy with its
 #: build 7 h 11, when the 1,024 lots were all sent again every night). Any other step: STEP_LIMIT_S.
-STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset": 3 * 3600, "deploy": 6 * 3600}
+STEP_LIMITS_S: dict[str, float] = {"export": 6 * 3600, "forge": 3600, "dataset": 3 * 3600, "deploy": 6 * 3600,
+                                   "archive": 3600, "backup": 3 * 3600}
+#: The text archive's own time within its step (it stops between batches, cleanly, before the limit).
+ARCHIVE_WORK_S = 40 * 60
+#: Papers whose code text is archived are aligned at night, while the external disk is awake.
+ALIGN_ARCHIVED_S = 15 * 60
 STEP_LIMIT_S = 3600
 #: A resumption with less time than this before the night's end does not start: the 04:17 run is near.
 MIN_START_S = 20 * 60
@@ -96,7 +101,9 @@ def planned(cfg: dict[str, str], dataset: str, cloudflare: str) -> list[str]:
               "reconcile": "remote" in (cfg.get("OSCR_D1_PUSH"), cfg.get("OSCR_COMMUNITY_PUSH")),
               "search": cfg.get("OSCR_D1_PUSH") == "remote",
               "community": cfg.get("OSCR_COMMUNITY_PUSH") == "remote", "scripts": bool(cfg.get("OSCR_SCRIPTS_DATASET")),
-              "contacts": bool(cfg.get("OSCR_CONTACTS_DATASET"))}
+              "contacts": bool(cfg.get("OSCR_CONTACTS_DATASET")),
+              # The double copy of the database and the text archive (oscr/backup.py); OSCR_BACKUP=0 stops it.
+              "backup": cfg.get("OSCR_BACKUP", "1") != "0" and _archive_root(cfg) is not None}
     return [name for name, on in wanted.items() if on]
 
 
@@ -158,6 +165,41 @@ def _old_cache(client: Any, heavy: Path | None, say: Callable[[str], None]) -> N
         say(str(coldcache.move_old(Path(cache.folder), heavy.parent / "cache", deadline=time.time() + COLD_CACHE_S)))
     except OSError as e:
         say(f"cache: not moved tonight ({e})")
+
+
+def _archive_root(cfg: dict[str, str]) -> Path | None:
+    from . import publish, textarchive
+    return textarchive.default_root(cfg, publish.WEBSITE)
+
+
+def _archive(con: Any, client: Any, cfg: dict[str, str], cid: int, until: float, say: Callable[[str], None]) -> None:
+    """The internal disk keeps the live engine only (the owner's rule, 2026-12-04): the scripts' texts
+    fetched long ago go to the archive on the external disk, checked before they leave the database
+    (oscr/textarchive.py); then the papers whose code text is archived are aligned, while that disk is
+    awake. Never a reason for the night to stop: the export reads the texts wherever they are."""
+    from . import harvest, publish, textarchive
+    root = textarchive.default_root(cfg, publish.WEBSITE)
+    if root is None:
+        return
+    try:
+        with cycles.step(cid, "archive"), limited("archive", until):
+            budget = int(float(cfg.get("OSCR_TEXT_ARCHIVE_GB", "8")) * 2**30)
+            say(str(textarchive.archive(con, root, budget_bytes=budget, deadline=time.time() + ARCHIVE_WORK_S,
+                                    report=say)))
+            if (given := textarchive.release(con)):
+                say(f"text archive: {given / 1e9:.1f} GB given back to the internal disk")
+            if time.localtime().tm_wday == 6:
+                # Once a week, every sealed segment against its checksum (each one is read back when written).
+                problems = textarchive.verify(root)
+                say("text archive: " + ("; ".join(problems) if problems else "every segment matches its checksum"))
+            aligned = harvest.align_pending(con, client, deadline=time.time() + ALIGN_ARCHIVED_S,
+                                            report=lambda _: None, archived=True)
+            con.commit()
+            say(f"text archive: {aligned} papers aligned with archived code")
+    except NightTooLong as e:
+        say(f"text archive stopped: {e}")
+    except Exception as e:  # noqa: BLE001, recorded by cycles.step; the export goes on
+        say(f"text archive failed: {e}")
 
 
 def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, cloudflare: str,
@@ -255,6 +297,9 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
     def ai_files() -> Any:
         """The AI papers' files' facts read with the main database's files (oscr/aiimport.py)."""
         return aiimport.files_attached(con, aiimport.files_database(cfg), report=say) if ai_on else nullcontext()
+
+    if not resuming:
+        _archive(con, client, cfg, cid, until, say)
 
     if "export" in todo:
         try:
@@ -360,11 +405,23 @@ def run(con: Any, client: Any, cfg: dict[str, str], *, out: Path, dataset: str, 
         say(private.publish(con, Path("data/contacts"), cfg["OSCR_CONTACTS_DATASET"],
                               platform=cfg.get("OSCR_PLATFORM_NAME", "OSCR")))
 
+    def double_copy() -> list[str]:
+        # The double copy (the owner's rule, 2026-12-04; oscr/backup.py): the database once a week and
+        # the text archive's segments, on the external disk and in a private Hugging Face dataset.
+        from . import backup, textarchive
+        root = textarchive.default_root(cfg, publish.WEBSITE)
+        if root is None:
+            return []
+        for line in backup.night(con, cfg, root, deadline=min(until - 15 * 60, time.time() + 150 * 60), report=say):
+            say(line)
+        return []
+
     step("reconcile", "D1 comparison", compare)
     step("search", "Search (D1)", search)
     step("community", "Community (D1)", facts)
     step("scripts", "Scripts on Hugging Face", scripts)
     step("contacts", "Contacts on Hugging Face", contacts)
+    step("backup", "Double copy", double_copy)
     # It ran to its end (`ended`); it SUCCEEDED (`success`) only when every step did (until 2026-11-07
     # `success` was written either way). A step that failed is said below and the watchdog resumes it.
     figures()

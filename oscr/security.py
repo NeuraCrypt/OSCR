@@ -111,7 +111,8 @@ def scan_secrets(con: sqlite3.Connection, repo_string: str, *, exclusions: list[
                  custom: list[tuple[str, str]]) -> list[secretscan.Finding]:
     """Secrets in the files the Mac already stored for a repository (the `file` table's text, read at
     the verified commit): no network, nothing fetched, nothing run (D00-11). Reports, never blocks."""
-    rows = con.execute("SELECT path, text FROM file WHERE repo = ? AND text IS NOT NULL AND text != '' "
+    rows = con.execute("SELECT path, file_text(text, archived) AS text FROM file WHERE repo = ? "
+                       "AND ((text IS NOT NULL AND text != '') OR archived != '') "
                        "ORDER BY path", (repo_string,)).fetchall()
     out: list[secretscan.Finding] = []
     for r in rows:

@@ -165,7 +165,7 @@ def files_attached(con: sqlite3.Connection, path: Path, report: Callable[[str], 
     try:
         cols = _columns(con, "file")
         theirs = {r[1] for r in con.execute("PRAGMA ai_files.table_info(file)")}
-        picked = ", ".join(_q(c) if c in theirs else f"NULL AS {_q(c)}" for c in cols)
+        picked = ", ".join(_q(c) if c in theirs else f"{chr(39) * 2 if c == 'archived' else 'NULL'} AS {_q(c)}" for c in cols)
         names = ", ".join(map(_q, cols))
         con.execute(f"CREATE TEMP VIEW file AS SELECT {names} FROM main.file "
                     f"UNION ALL SELECT {picked} FROM ai_files.file")
@@ -308,7 +308,7 @@ def _import(cp: _Copy, everything: bool, counts: dict[str, int], report: Callabl
     since = 0.0 if everything or row is None else float(row[0]) - OVERLAP_S
     # The neuroscience papers win: the same id, or the one whose preprint is this arXiv paper.
     known_preprints = {r[0].lower() for r in con.execute(
-        "SELECT preprint_id FROM article WHERE preprint_id LIKE 'arxiv:%'")}
+        "SELECT preprint_id FROM article WHERE preprint_id LIKE 'arxiv:%' AND source != ?", (SOURCE,))}
     in_main = {r[0]: r[1] for r in con.execute("SELECT id, source FROM article")}
     candidates = src.execute(
         "SELECT id, doi, updated_at FROM article WHERE scanned_at IS NOT NULL AND withdrawn = '' "

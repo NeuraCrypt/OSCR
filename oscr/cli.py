@@ -464,6 +464,17 @@ def main(argv: list[str] | None = None) -> int:
                                       "export does it too), or show one (docs/PLAN_BLOCK_IDS.md)")
     bk.add_argument("action", choices=["sync", "show"])
     bk.add_argument("id", nargs="?", help="show: the block identifier")
+    ar = sp.add_parser("archive", help="the scripts' text archive on the external disk (oscr/textarchive.py): "
+                                       "move old texts out of the database (the nightly does it), check the "
+                                       "segments, rebuild the index, or show the figures")
+    ar.add_argument("action", choices=["run", "verify", "rebuild", "status"])
+    ar.add_argument("--gb", type=float, default=8.0, help="run: raw gigabytes of text to move at most")
+    ar.add_argument("--min-age-days", type=float, default=7.0, help="run: only texts fetched this long ago")
+    bu = sp.add_parser("backup", help="the double copy (oscr/backup.py): a database copy on the external disk, what "
+                                      "the private Hugging Face dataset lacks, a check, or a restore")
+    bu.add_argument("action", choices=["now", "send", "check", "restore"])
+    bu.add_argument("copy", nargs="?", help="restore: the copy's folder (oscr-YYYYMMDD-HHMM)")
+    bu.add_argument("target", nargs="?", help="restore: the database file to write")
     lk = sp.add_parser("links", help="the operator's correction of a record's links, asked outside the site (an "
                                      "author's email): kept across rescans (link_edit), shown after the next nightly")
     lk.add_argument("action", choices=["add"])
@@ -698,6 +709,43 @@ def main(argv: list[str] | None = None) -> int:
                 forge_d1 = community.open_d1(target, settings=cfg, persist_to=Path(a.persist_to) if a.persist_to else None,
                                              database="oscr_forge") if target and digests else None
                 print(malware.scan(con, forge_d1, digests=digests))
+        elif a.command == "archive":
+            from . import textarchive
+            root = textarchive.default_root(cfg)
+            if root is None:
+                raise SystemExit("archive: no folder (set OSCR_TEXT_ARCHIVE, or point website/public to the external disk)")
+            if a.action == "run":
+                print(textarchive.run(con, root, budget_bytes=int(a.gb * 2**30), min_age_days=a.min_age_days,
+                                      report=print))
+            elif a.action == "verify":
+                problems = textarchive.verify(root)
+                print("\n".join(problems) if problems else "every sealed segment matches its checksum")
+                if problems:
+                    raise SystemExit(1)
+            elif a.action == "rebuild":
+                print(f"{textarchive.rebuild_index(con, root)} texts indexed again from the segments")
+            else:
+                print(textarchive.status(con, root))
+        elif a.command == "backup":
+            from . import backup, textarchive
+            root = textarchive.default_root(cfg)
+            if root is None:
+                raise SystemExit("backup: no folder (set OSCR_TEXT_ARCHIVE, or point website/public to the external disk)")
+            if a.action == "now":
+                print(backup.snapshot(con, backup.root_for(root), report=print))
+            elif a.action == "send":
+                print(backup.send(root, cfg.get("OSCR_BACKUP_DATASET", backup.DEFAULT_DATASET),
+                                  contacts_dataset=cfg.get("OSCR_CONTACTS_DATASET", ""), report=print))
+            elif a.action == "check":
+                problems = textarchive.verify(root) + [p for c in backup.whole_copies(backup.root_for(root))
+                                                       for p in backup.check_local(c)]
+                print("\n".join(problems) if problems else "every segment and every database copy matches its SHA-256")
+                if problems:
+                    raise SystemExit(1)
+            else:
+                if not (a.copy and a.target):
+                    raise SystemExit("backup restore <copy folder> <target.db>")
+                print(backup.restore(Path(a.copy), Path(a.target)))
         elif a.command == "blocks":
             from . import blocks
             if a.action == "show":

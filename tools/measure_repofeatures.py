@@ -54,7 +54,10 @@ def pct(n: int, total: int) -> str:
 def open_db(path: str) -> sqlite3.Connection:
     if not Path(path).exists():
         sys.exit(f"no database at {path}")
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    from oscr import textarchive
+    textarchive.register(con)
+    return con
 
 
 def is_forge(host: str) -> bool:
@@ -93,7 +96,7 @@ def measure_features(con: sqlite3.Connection, stored_paths: dict[str, list[str]]
 def load_scripts(con: sqlite3.Connection) -> dict[str, list[tuple[str, str, str]]]:
     by_repo: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
     for repo, path, language, text in con.execute(
-            "SELECT repo, path, language, text FROM file WHERE kind = 'script' ORDER BY repo, path"):
+            "SELECT repo, path, language, file_text(text, archived) AS text FROM file WHERE kind = 'script' ORDER BY repo, path"):
         by_repo[repo].append((path, language, text))
     return by_repo
 

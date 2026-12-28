@@ -299,7 +299,7 @@ def test_a_text_already_read_is_not_read_again(tmp_path):
     con = _world(tmp_path)
     store = scriptlots.Store.at(tmp_path / "lots")
     reads: list[str] = []
-    con.set_trace_callback(lambda sql: reads.append(sql) if sql.startswith("SELECT text FROM file") else None)
+    con.set_trace_callback(lambda sql: reads.append(sql) if sql.startswith("SELECT file_text(text, archived) FROM file") else None)
     first = catalog.script_lots(con, public=True, facts=store)
     assert reads, "the first night reads the texts"
     place, _ = store.update(catalog._digest_texts(first, catalog.text_rule(True)))
