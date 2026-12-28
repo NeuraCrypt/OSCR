@@ -13,7 +13,7 @@
 // finds the same string ends as a JSON parser. A lot the scan cannot read is parsed whole instead,
 // for that one call, and not kept.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
@@ -55,23 +55,80 @@ export function indexLot(buf: Buffer): LotIndex | null {
   return index.size === 0 && buf.toString("latin1").trim() !== "{}" ? null : index;
 }
 
+/** One file in a kept index: its digest (32 bytes), then where its text starts and ends. */
+const ENTRY = 40;
+/** The size and the time (ms) of the lot the index was made from. */
+const HEAD = 16;
+
+/** An index kept from an earlier build, or undefined when there is none for this very lot (a lot
+ *  written again has another size or time) or when the file is damaged. */
+export function keptIndex(path: string, size: number, mtime: number): LotIndex | undefined {
+  try {
+    const buf = readFileSync(path);
+    if (buf.length < HEAD || (buf.length - HEAD) % ENTRY) return undefined;
+    if (buf.readDoubleLE(0) !== size || buf.readDoubleLE(8) !== mtime) return undefined;
+    const index: LotIndex = new Map();
+    for (let at = HEAD; at < buf.length; at += ENTRY)
+      index.set(buf.toString("hex", at, at + 32), [buf.readUInt32LE(at + 32), buf.readUInt32LE(at + 36)]);
+    return index;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps an index for the next builds. A failure (a full disk) costs only the next reading. */
+export function keepIndex(path: string, size: number, mtime: number, index: LotIndex): void {
+  try {
+    const buf = Buffer.alloc(HEAD + index.size * ENTRY);
+    buf.writeDoubleLE(size, 0);
+    buf.writeDoubleLE(mtime, 8);
+    let at = HEAD;
+    for (const [sha, [start, end]] of index) {
+      buf.write(sha, at, "hex");
+      buf.writeUInt32LE(start, at + 32);
+      buf.writeUInt32LE(end, at + 36);
+      at += ENTRY;
+    }
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, buf);
+    renameSync(tmp, path);
+  } catch {
+    // The index in memory is enough for this build.
+  }
+}
+
 /** A reader of texts from digest lots in `folder`, with `has`, which says whether a lot holds a file
  *  without reading its text. Each lot is read ONCE, whole (one sequential read of the external disk),
  *  to find its byte ranges, which are kept for the whole build (a few numbers a file); the bytes are not
  *  kept. A text is then read by its own byte range (one seek), only for the file a page inlines: from
  *  2026-12-04, when the lots moved to the external disk, reading every file's text for the reader's
- *  facts (one seek of 21 ms each, hundreds of thousands of them) made the build pass its 3 hours. */
+ *  facts (one seek of 21 ms each, hundreds of thousands of them) made the build pass its 3 hours.
+ *  With `kept`, a folder of the internal disk, the ranges outlive the build: a full lot never changes
+ *  (oscr/scriptlots.py), so only a new or rewritten lot is read whole. On 2026-12-28, reading all 472
+ *  lots (11.6 GB) from an external disk busy with other work made the build pass its 3 hours again. */
 export type TextReader = ((textLot: string, sha256: string) => string | undefined) & {
   has: (textLot: string, sha256: string) => boolean;
 };
 
-export function textReader(folder: string): TextReader {
+export function textReader(folder: string, kept = ""): TextReader {
   const indexes = new Map<string, LotIndex | null>();
   const pathOf = (lot: string) => `${folder}/${lot}.json`;
+  if (kept) mkdirSync(kept, { recursive: true });
+  const load = (lot: string): LotIndex | null => {
+    const path = pathOf(lot);
+    if (!existsSync(path)) return new Map();
+    if (!kept) return indexLot(readFileSync(path));
+    const { size, mtimeMs } = statSync(path);
+    const file = `${kept}/${lot}.idx`;
+    const known = keptIndex(file, size, mtimeMs);
+    if (known) return known;
+    const index = indexLot(readFileSync(path));
+    if (index) keepIndex(file, size, mtimeMs, index);
+    return index;
+  };
   const indexOf = (lot: string): LotIndex | null => {
     if (!indexes.has(lot)) {
-      const path = pathOf(lot);
-      indexes.set(lot, existsSync(path) ? indexLot(readFileSync(path)) : new Map());
+      indexes.set(lot, load(lot));
     }
     return indexes.get(lot)!;
   };

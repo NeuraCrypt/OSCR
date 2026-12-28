@@ -265,7 +265,9 @@ export function lotEntry(d: Repo): LotEntry | undefined {
  *  the reader inlines into a paper's page. The lots are in SCRIPT_LOTS_DIR when the nightly sets it
  *  (oscr/scriptlots.py, outside the site's sources), in public/scripts otherwise. undefined when the
  *  lot has no copy. Read by byte range, never kept (src/lib/textlot.ts). */
-const readText = textReader(process.env.SCRIPT_LOTS_DIR || "public/scripts");
+const readText = process.env.SCRIPT_LOTS_DIR
+  ? textReader(process.env.SCRIPT_LOTS_DIR, "node_modules/.cache/oscr-lots")
+  : textReader("public/scripts");
 export function lotText(textLot: string, sha256: string): string | undefined {
   if (!/^\d{1,6}$/.test(textLot)) return undefined;
   return readText(textLot, sha256);
