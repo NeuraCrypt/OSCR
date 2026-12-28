@@ -130,7 +130,9 @@ license audit: `docs/SCRIPT_STORAGE.md`; code: `oscr/scriptstore.py`, `oscr scri
     (`LOT_TARGET`, under the 25 MiB asset limit), then a new one; only a removal or a changed masking
     rewrites the one lot concerned. The table sha256 → lot (`index.db`) and the lots live on the
     external disk beside `website/public` (`script-lots/`), written at night only; the build does not
-    copy them, `dist/scripts/` gets one link per lot (wrangler reads through it). The 1,024 lots of the
+    copy them, `dist/scripts/` gets one link per lot (wrangler reads through it). Where each text
+    starts and ends is kept between builds on the internal disk (`website/node_modules/.cache/oscr-lots`,
+    `src/lib/textlot.ts`): only a new or rewritten lot is read whole. The 1,024 lots of the
     sha256-modulo time were kept as they were, frozen. They count apart in the file budget
     (`SCRIPT_LOTS_MAX`, `website/src/lib/shards.ts`).
   - the per-repository **facts** the site is built from move to `scriptmeta/NN.json` (keyed by
