@@ -415,10 +415,13 @@ def align_pending(con: sqlite3.Connection, client: Client, *, force: bool = Fals
                   archived: bool = True) -> int:
     """Compute the matches of papers with stored code text that have none yet, or
     that were computed by another method, or all of them with `force`. `archived=False` (the
-    harvester's daily round) leaves the papers whose text is archived for the night."""
+    harvester's daily round) leaves the papers whose text is archived for the night. The AI
+    harvester's papers (oscr/aiimport.py) are its own to align: Europe PMC holds no full text of
+    them, and asking for it stopped the watch and the night's alignment as a network outage
+    (2026-12-28)."""
     from . import align
     ids = [r["id"] for r in con.execute(
-        "SELECT a.id FROM article a WHERE a.status LIKE 'code_%' AND EXISTS (SELECT 1 FROM link l "
+        "SELECT a.id FROM article a WHERE a.status LIKE 'code_%' AND a.source != 'arxiv' AND EXISTS (SELECT 1 FROM link l "
         "JOIN file f ON f.repo = l.repo WHERE l.article_id = a.id AND l.role = 'code' AND f.kind = 'script' "
         "AND (f.text IS NOT NULL OR f.archived != '')) AND (? OR NOT EXISTS (SELECT 1 FROM alignment x WHERE x.article_id = a.id "
         "AND x.method = ?)) AND (? OR NOT EXISTS (SELECT 1 FROM link l2 JOIN file f2 ON f2.repo = l2.repo "
