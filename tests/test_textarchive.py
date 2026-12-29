@@ -163,7 +163,7 @@ def test_the_ai_harvester_s_papers_are_never_aligned_here(tmp_path, monkeypatch)
     con = _world(tmp_path)
     asked = []
     monkeypatch.setattr(harvest, "_align_quietly", lambda con, client, i, **k: asked.append(i))
-    con.execute("DELETE FROM alignment")
+    con.execute("UPDATE article SET status = 'code_verified'")
     harvest.align_pending(con, client=None, report=lambda _: None)
     assert "doi:10.1/a" in asked
     asked.clear()
