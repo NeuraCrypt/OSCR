@@ -252,7 +252,7 @@ LOCK_CHECK_S = 60.0
 #: that only work the external disk or send files (dataset, scripts) no longer stop it. A step not named
 #: in CALM_STEPS counts as critical, so a new step is safe.
 CALM_STEPS = frozenset({"reconcile", "search", "community", "contacts", "forge", "linkfeeds", "dataset", "scripts",
-                        "outreach", "swh"})
+                        "outreach", "swh", "backup"})
 
 
 def nightly_step(cycles_db: Path) -> str | None:
