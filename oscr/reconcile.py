@@ -23,6 +23,10 @@ SEARCH_TABLES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (d1.CATALOG, "oscr_catalog", "papers", ("pid",)),
     (d1.SEARCH, "oscr_search", "paper_fts", ("rowid",)),
 )
+#: Where a table's keys are read when it is not in the table itself. FTS5 keeps one small row per paper
+#: in `paper_fts_docsize`: its 5,000 ids come in 10 ms, when the index itself, asked for its rowids,
+#: made D1 answer "overloaded" (code 7429, 2026-12-29).
+KEYS_FROM: dict[str, tuple[str, tuple[str, ...]]] = {"paper_fts": ("paper_fts_docsize", ("id",))}
 
 
 class CatalogReader(community.WranglerD1):
@@ -62,8 +66,9 @@ def remote_rows(db: community.D1, table: str, cols: tuple[str, ...], batch: int 
 def search(state: sqlite3.Connection, open_db: Callable[[str], community.D1], batch: int = BATCH) -> dict[str, int]:
     """The search's two tables; returns the keys forgotten, by table."""
     forgotten = {}
-    for role, database, table, cols in SEARCH_TABLES:
-        held = {str(r[cols[0]]) for r in remote_rows(open_db(database), table, cols, batch)}
+    for role, database, table, own in SEARCH_TABLES:
+        source, cols = KEYS_FROM.get(table, (table, own))
+        held = {str(r[cols[0]]) for r in remote_rows(open_db(database), source, cols, batch)}
         sent = {r[0] for r in state.execute("SELECT key FROM d1_sync WHERE target = 'remote' AND db = ? AND tbl = ?",
                                             (role, table))}
         missing = sent - held
