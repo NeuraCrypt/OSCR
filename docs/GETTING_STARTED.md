@@ -212,7 +212,7 @@ The settings are in `~/.config/oscr/settings`.
 | the dashboard does not answer | the disk is unplugged, or the task is stopped | `launchctl list \| grep oscr`, then `tail ~/Library/Logs/oscr/dashboard.log` |
 | `78` in `launchctl list` | a log placed on the external disk | run the installer again (it puts the logs in `~/Library/Logs`) |
 | `127` in `launchctl list` | a shell script started by launchd from the external disk | run the installer again (it starts Python directly) |
-| `! Outage: …` in `harvester.log` | a service is down or the network is cut | nothing: it retries by itself, after 2 minutes, then up to 1 hour |
+| `! Outage: …` in `harvester.log` | a service is down or the network is cut | nothing: it retries by itself, after 2 minutes, then up to 10 |
 | `Hugging Face: …` in `nightly.log` | a missing or expired token | do step 3 again |
 | `Cloudflare: …` in `nightly.log` | wrangler's sign-in expired | `cd website && npx wrangler login` |
 | `No token for sandbox` | the Zenodo token is not in the keychain | do step 4.3 again |
