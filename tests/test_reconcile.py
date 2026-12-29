@@ -88,12 +88,25 @@ def test_the_search_tables_are_compared_on_their_own_keys(tmp_path):
                        (d1.CATALOG, "meta", "papers")])
     state.commit()
 
+    asked = []
+
     class Held(community.D1):
         def __init__(self, column, keys):
             self.column, self.keys = column, keys
 
         def query(self, sql):
+            asked.append(sql)
             return [{self.column: k} for k in self.keys]
-    dbs = {"oscr_catalog": Held("pid", [1]), "oscr_search": Held("rowid", [1])}
+    dbs = {"oscr_catalog": Held("pid", [1]), "oscr_search": Held("id", [1])}
     assert reconcile.search(state, dbs.__getitem__) == {"papers": 1, "paper_fts": 0}
+    assert "FROM paper_fts_docsize " in asked[1]  # never the index itself, too heavy for D1
     assert sorted(r[0] for r in state.execute("SELECT key FROM d1_sync")) == ["1", "1", "papers"]
+
+
+def test_fts5_keeps_one_docsize_row_per_paper_still_indexed():
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE VIRTUAL TABLE paper_fts USING fts5(title, content = '', contentless_delete = 1)")
+    con.executemany("INSERT INTO paper_fts (rowid, title) VALUES (?, 'a paper')", [(3,), (7,), (9,)])
+    con.execute("DELETE FROM paper_fts WHERE rowid = 7")
+    table, (key,) = reconcile.KEYS_FROM["paper_fts"]
+    assert [r[0] for r in con.execute(f"SELECT {key} FROM {table} ORDER BY {key}")] == [3, 9]
