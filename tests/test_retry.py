@@ -28,6 +28,7 @@ def failing(times, error, result="sent"):
 
 
 @pytest.mark.parametrize("error", [
+    RuntimeError("D1 DB is overloaded. Too many resources consumed within a 10 second window. [code: 7429]"),
     AUTH, RuntimeError("403 Forbidden"), RuntimeError("429 Too Many Requests"), RuntimeError("502 Bad Gateway"),
     RuntimeError("fetch failed: ECONNRESET"), TimeoutError("read"), ConnectionResetError("cut"),
     subprocess.TimeoutExpired(["wrangler"], 600)])

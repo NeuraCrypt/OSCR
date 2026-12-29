@@ -20,7 +20,7 @@ T = TypeVar("T")
 DELAYS = (30, 120, 600)
 
 _DEFINITIVE = re.compile(r"too large|quota|storage limit|payload|SQLITE_|no such (table|column)", re.I)
-_PASSING = re.compile(r"\b(401|403|408|429|5\d\d)\b|authentication error|code: 10000|unauthorized|forbidden"
+_PASSING = re.compile(r"\b(401|403|408|429|5\d\d)\b|authentication error|code: (?:10000|7429)|overloaded|unauthorized|forbidden"
                       r"|too many requests|rate.?limit|timed? ?out|connection|network|socket|fetch failed"
                       r"|ECONN\w*|ENOTFOUND|EAI_AGAIN|temporar|unavailable|bad gateway|upload took too long", re.I)
 

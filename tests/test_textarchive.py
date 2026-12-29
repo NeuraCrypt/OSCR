@@ -159,6 +159,19 @@ def test_the_harvester_never_reads_the_archive_during_the_day(tmp_path, archive,
     assert read == []
 
 
+def test_the_ai_harvester_s_papers_are_never_aligned_here(tmp_path, monkeypatch):
+    con = _world(tmp_path)
+    asked = []
+    monkeypatch.setattr(harvest, "_align_quietly", lambda con, client, i, **k: asked.append(i))
+    con.execute("DELETE FROM alignment")
+    harvest.align_pending(con, client=None, report=lambda _: None)
+    assert "doi:10.1/a" in asked
+    asked.clear()
+    con.execute("UPDATE article SET source = 'arxiv'")
+    assert harvest.align_pending(con, client=None, report=lambda _: None) == 0
+    assert asked == []
+
+
 def test_an_old_database_gains_the_column_and_the_table(tmp_path):
     con = db.open_db(tmp_path / "x.db")
     cols = [r[1] for r in con.execute("PRAGMA table_info(file)")]
