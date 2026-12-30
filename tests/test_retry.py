@@ -71,6 +71,16 @@ def test_d1_import_is_sent_again_after_an_authentication_error(monkeypatch, tmp_
     assert len(calls) == 2 and waits == [30]
 
 
+@pytest.mark.parametrize("said, sends", [("Processed 2 queries.", 1), ("Processed 1 queries.", 2), ("", 2)])
+def test_an_import_wrangler_lost_sight_of_is_done_only_when_every_query_ran(said, sends, monkeypatch, tmp_path, waits):
+    calls = []
+    monkeypatch.setattr(subprocess, "run", fake_run([(1, said, "Not currently importing anything.")], calls))
+    chunk = d1.Chunk(db=d1.SEARCH, path=tmp_path / "a.sql", statements=[
+        d1.Statement(sql="SELECT 1", db=d1.SEARCH, table="paper_fts", key=str(n), hash="h") for n in (1, 2)])
+    assert retry.call(lambda: d1.apply_remote_wrangler(chunk, tmp_path), "D1") > 0
+    assert len(calls) == sends
+
+
 def test_a_community_read_through_wrangler_is_sent_again(monkeypatch, tmp_path, waits):
     calls = []
     answers = [(1, "", "503 Service Unavailable"), (0, '[{"results": [{"n": 1}]}]', "")]
