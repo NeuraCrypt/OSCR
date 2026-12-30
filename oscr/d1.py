@@ -754,13 +754,28 @@ def record(state: sqlite3.Connection, target: str, chunk: Chunk, rows_written: i
 # Targets.
 
 class PushError(RuntimeError):
-    pass
+    #: What the command had printed before it failed.
+    output = ""
+
+
+#: D1's import ended between two of wrangler's questions: wrangler calls it an error, whatever the end was.
+_IMPORT_GONE = "Not currently importing anything"
+
+
+def _landed(error: PushError, statements: int) -> bool:
+    """Whether the import wrangler lost sight of had run the whole file: D1 had said "Processed N queries",
+    N being the file's statements. Such a file was sent four times, then the night's search was given up,
+    while its papers were in D1 since the first time (2026-12-30)."""
+    done = re.findall(r"Processed ([\d,]+) quer", error.output)
+    return _IMPORT_GONE in f"{error}{error.output}" and bool(done) and int(done[-1].replace(",", "")) == statements > 0
 
 
 def _run(cmd: list[str], cwd: Path) -> str:
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=1800)
     if r.returncode != 0:
-        raise PushError(f"{' '.join(cmd[:6])} failed: " + (r.stderr or r.stdout).strip()[-800:])
+        error = PushError(f"{' '.join(cmd[:6])} failed: " + (r.stderr or r.stdout).strip()[-800:])
+        error.output = r.stdout or ""
+        raise error
     return r.stdout
 
 
@@ -819,8 +834,12 @@ def apply_remote_wrangler(chunk: Chunk, website: Path = WEBSITE) -> int:
     API token then. The databases are found by name, bound in website/wrangler.toml. Returns the
     rows written, as estimated (wrangler does not report them for a file)."""
     assert chunk.path is not None
-    _run(["npx", "wrangler", "d1", "execute", DATABASES[chunk.db], "--remote",
-          "--file", str(chunk.path.resolve()), "--yes"], website)
+    try:
+        _run(["npx", "wrangler", "d1", "execute", DATABASES[chunk.db], "--remote",
+              "--file", str(chunk.path.resolve()), "--yes"], website)
+    except PushError as e:
+        if not _landed(e, len(chunk.statements)):
+            raise
     return sum(s.rows for s in chunk.statements)
 
 
