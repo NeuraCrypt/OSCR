@@ -62,6 +62,10 @@ RETRYABLE: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 ATTEMPTS: int = 4
 MAX_WAIT_S: float = 120.0
 
+#: How long to wait for the answer of a slow service (seconds), when the client's 30 are not enough.
+#: On 2026-12-29 Europe PMC sent valid full texts after 22 to 36 s: cut at 30, they counted as outages.
+SLOW_READ_S: dict[str, float] = {"www.ebi.ac.uk": 90.0}
+
 USER_AGENT: str = "oscr/0.2 (Open Scientific Code Registry; native-code harvester)"
 
 
@@ -237,12 +241,14 @@ class Client:
         host = urlsplit(url).hostname or ""
         h = dict(self._headers(host))
         h.update(headers or {})
+        slow = SLOW_READ_S.get(host)
+        timeout = httpx.Timeout(30.0, read=slow) if slow else httpx.USE_CLIENT_DEFAULT
         last_error: Exception | None = None
         for attempt in range(ATTEMPTS):
             self._wait(host, url)
             self.requests[host] = self.requests.get(host, 0) + 1
             try:
-                r = self._http.request(method, url, params=params, headers=h)
+                r = self._http.request(method, url, params=params, headers=h, timeout=timeout)
             except httpx.TransportError as e:
                 last_error = e
                 time.sleep(min(MAX_WAIT_S, 2.0 ** attempt))

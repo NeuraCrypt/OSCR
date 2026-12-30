@@ -337,3 +337,16 @@ def test_the_deployment_says_what_changed_since_the_last_one(tmp_path):
     (dist / "index.html").write_text("x")
     said = publish._changes_report(tmp_path, publish._site_digests(dist))
     assert said.startswith("changed since the last deployment: paper 1 files 2 MB") and "(top) 1 files" in said
+
+
+def test_europe_pmc_is_given_more_time_to_answer_than_the_others():
+    seen = {}
+
+    def answer(request):
+        seen[request.url.host] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, text="<article/>")
+    client = Client()
+    client._http = httpx.Client(timeout=30.0, transport=httpx.MockTransport(answer))
+    client.get("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC1/fullTextXML")
+    client.get("https://example.org/x")
+    assert seen == {"www.ebi.ac.uk": 90.0, "example.org": 30.0}
